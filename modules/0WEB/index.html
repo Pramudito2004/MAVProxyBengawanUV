@@ -5,9 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>MAVProxy Seva Control</title>
     <link rel="stylesheet" href="style.css">
+
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+     integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+     crossorigin=""/>
 </head>
 <body>
-    <!-- Header Bar -->
     <header class="header-bar">
         <div class="logo-container">
             <img src="logo.png" alt="Logo" class="logo">
@@ -23,7 +26,6 @@
         </div>
     </header>
 
-    <!-- API Key Modal -->
     <div id="apiKeyModal" class="modal">
         <div class="modal-content">
             <h3>Set OpenAI API Key</h3>
@@ -36,13 +38,10 @@
     </div>
 
     <div class="main-container">
-        <!-- Left Panel -->
         <div class="left-panel">
-            <!-- Attitude Indicator -->
             <div class="attitude-indicator">
                 <div class="attitude-display">
                     <div class="horizon-line"></div>
-                    <div class="aircraft-symbol">✈️</div>
                     <div class="pitch-scale">
                         <div class="pitch-line">10</div>
                         <div class="pitch-line">0</div>
@@ -50,20 +49,20 @@
                         <div class="pitch-line">-20</div>
                     </div>
                 </div>
-                <div class="attitude-title">Flight Mode</div>
             </div>
 
-            <!-- Flight Mode Buttons -->
-            <div class="mode-buttons">
-                <button class="mode-btn active" data-mode="auto">Auto</button>
-                <button class="mode-btn" data-mode="qloiter">QLoiter</button>
-                <button class="mode-btn" data-mode="qhover">QHover</button>
-                <button class="mode-btn" data-mode="manual">Manual</button>
-                <button class="mode-btn" data-mode="qstabilize">QStabilize</button>
-                <button class="mode-btn" data-mode="fbwa">FBWA</button>
+            <div class="flight-mode-card">
+                <div class="control-title">Flight Mode</div>
+                <div class="mode-buttons">
+                    <button class="mode-btn active" data-mode="auto">Auto</button>
+                    <button class="mode-btn" data-mode="qloiter">QLoiter</button>
+                    <button class="mode-btn" data-mode="qhover">QHover</button>
+                    <button class="mode-btn" data-mode="manual">Manual</button>
+                    <button class="mode-btn" data-mode="qstabilize">QStabilize</button>
+                    <button class="mode-btn" data-mode="fbwa">FBWA</button>
+                </div>
             </div>
 
-            <!-- Flight Control -->
             <div class="flight-control">
                 <div class="control-title">Flight Control</div>
                 <button class="control-btn return-btn">Return to Launch</button>
@@ -75,10 +74,10 @@
             </div>
         </div>
 
-        <!-- Center Panel -->
         <div class="center-panel">
-            <!-- Map Area -->
             <div class="map-container">
+                <div id="map"></div>
+                
                 <div class="map-overlay">
                     <div class="plan-summary">
                         <h3>📍 Plan Summary</h3>
@@ -110,90 +109,73 @@
                 </div>
             </div>
 
-            <!-- Drone Information -->
             <div class="drone-info-container">
                 <h3>Drone Information</h3>
-                <div class="info-grid">
-                    <div class="info-section">
-                        <div class="info-group">
-                            <span class="info-label">Flight Mode</span>
-                            <span class="info-value" id="currentMode">Manual</span>
+                <div class="drone-info-layout">
+                    <div class="drone-left-section">
+                        <div class="drone-info-group">
+                            <span class="drone-info-label">Flight Mode</span>
+                            <span class="drone-info-value flight-mode" id="currentMode">Manual</span>
                         </div>
-                        <div class="info-group">
-                            <span class="info-label">Altitude</span>
-                            <span class="info-value" id="currentAltitude">94 m</span>
+                        
+                        <div class="drone-row-grid">
+                            <div class="drone-info-group">
+                                <span class="drone-info-label">Altitude</span>
+                                <span class="drone-info-value" id="currentAltitude">94 m</span>
+                            </div>
+                            <div class="drone-info-group">
+                                <span class="drone-info-label">Yaw</span>
+                                <span class="drone-info-value" id="currentYaw">30 m/s</span>
+                            </div>
                         </div>
-                        <div class="info-group">
-                            <span class="info-label">Air Speed</span>
-                            <span class="info-value" id="airSpeed">30 m/s</span>
-                        </div>
-                    </div>
-
-                    <div class="info-section">
-                        <div class="info-group">
-                            <span class="info-label">Yaw</span>
-                            <span class="info-value" id="currentYaw">30 m/s</span>
-                        </div>
-                        <div class="info-group">
-                            <span class="info-label">Ground Speed</span>
-                            <span class="info-value" id="groundSpeed">94 m</span>
-                        </div>
-                    </div>
-
-                    <div class="info-section">
-                        <div class="info-group">
-                            <span class="info-label">GPS Status</span>
-                            <span class="info-value gps-status" id="gpsStatus">12 Sat</span>
-                        </div>
-                        <div class="info-group">
-                            <span class="info-label">HDOP</span>
-                            <span class="info-value hdop" id="hdopValue">0.8</span>
-                        </div>
-                        <div class="info-group">
-                            <span class="info-label">Telemetry</span>
-                            <span class="info-value telemetry" id="telemetrySignal">80%</span>
+                        
+                        <div class="drone-row-grid">
+                            <div class="drone-info-group">
+                                <span class="drone-info-label">Air Speed</span>
+                                <span class="drone-info-value" id="airSpeed">30 m/s</span>
+                            </div>
+                            <div class="drone-info-group">
+                                <span class="drone-info-label">Ground Speed</span>
+                                <span class="drone-info-value" id="groundSpeed">94 m</span>
+                            </div>
                         </div>
                     </div>
 
-                    <div class="info-section">
-                        <div class="info-group">
-                            <span class="info-label">ESC Temp</span>
-                            <span class="info-value esc-temp" id="escTemp">100°C</span>
+                    <div class="drone-divider"></div>
+
+                    <div class="drone-right-section">
+                        <div class="gps-status-row">
+                            <div class="drone-info-group">
+                                <span class="drone-info-label">GPS Status</span>
+                                <span class="drone-info-value" id="gpsStatus">12 Sat</span>
+                            </div>
+                            <div class="drone-info-group">
+                                <span class="drone-info-label">HDOP</span>
+                                <span class="drone-info-value" id="hdopValue">0.8</span>
+                            </div>
                         </div>
-                        <div class="info-group">
-                            <span class="info-label">ESC Voltage</span>
-                            <span class="info-value esc-voltage" id="escVoltage">1.5 Volt</span>
-                        </div>
-                        <div class="info-group">
-                            <span class="info-label">ESC Current</span>
-                            <span class="info-value esc-current" id="escCurrent">2 A</span>
-                        </div>
-                        <div class="info-group">
-                            <span class="info-label">ESC Humidity</span>
-                            <span class="info-value esc-humidity" id="escHumidity">30%</span>
+                        
+                        <div class="drone-info-group">
+                            <span class="drone-info-label">Telemetry</span>
+                            <span class="drone-info-value" id="telemetrySignal">80%</span>
                         </div>
                     </div>
                 </div>
             </div>
         </div>
 
-        <!-- Right Panel - Chat -->
         <div class="right-panel">
             <div class="chat-header">
                 <h2>Chat with Seva</h2>
             </div>
 
-            <!-- Chat Messages -->
             <div class="chat-messages" id="chatMessages">
-                <!-- Messages will be dynamically added here -->
-            </div>
+                </div>
 
-            <!-- Status Bar -->
             <div class="status-bar" id="statusBar">
                 Ready to receive commands...
             </div>
 
-            <!-- Chat Input -->
             <div class="chat-input-container">
                 <div class="input-icon">👤</div>
                 <input type="text" class="chat-input" id="textInput" placeholder="Ask everything">
@@ -202,6 +184,10 @@
         </div>
     </div>
 
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+     integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+     crossorigin=""></script>
+    
     <script src="main.js"></script>
 </body>
 </html>

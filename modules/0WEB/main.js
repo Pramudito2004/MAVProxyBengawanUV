@@ -6,6 +6,16 @@ class SevaWebInterface {
         this.currentAIMessage = null;
         this.speechBuffer = "";
         
+        // =================================================================
+        // PROPERTI BARU UNTUK PETA LEAFLET
+        // =================================================================
+        this.map = null;
+        this.droneMarker = null; // Kita akan butuh ini nanti untuk menggerakkan marker
+        this.missionPolyline = null; // BARU: Untuk menggambar garis rute
+        this.waypoints = [];
+        this.isMapInitializedToVehicle = false;
+
+
         // UI Elements
         this.recordButton = document.getElementById('recordButton');
         this.sendButton = document.getElementById('sendButton');
@@ -24,10 +34,11 @@ class SevaWebInterface {
         this.gpsStatus = document.getElementById('gpsStatus');
         this.hdopValue = document.getElementById('hdopValue');
         this.telemetrySignal = document.getElementById('telemetrySignal');
-        this.escTemp = document.getElementById('escTemp');
-        this.escVoltage = document.getElementById('escVoltage');
-        this.escCurrent = document.getElementById('escCurrent');
-        this.escHumidity = document.getElementById('escHumidity');
+        // Hapus referensi ke elemen ESC jika tidak ada di HTML Anda
+        // this.escTemp = document.getElementById('escTemp'); 
+        // this.escVoltage = document.getElementById('escVoltage');
+        // this.escCurrent = document.getElementById('escCurrent');
+        // this.escHumidity = document.getElementById('escHumidity');
 
         // Speech synthesis for TTS
         this.speechSynth = window.speechSynthesis;
@@ -44,11 +55,42 @@ class SevaWebInterface {
             battery_percentage: 100
         };
 
+        // =================================================================
+        // INISIALISASI PETA LEAFLET DITARUH DI SINI
+        // =================================================================
+        this.initializeMap();
+
         this.initializeEventListeners();
         this.connectWebSocket();
         
         // Update dashboard every 2 seconds
         setInterval(() => this.requestVehicleState(), 2000);
+    }
+    
+initializeMap() {
+        this.map = L.map('map').setView([-2.5489, 118.0149], 5);
+
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19,
+            attribution: '&copy; <a href="http://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+        }).addTo(this.map);
+        
+        // BARU: Buat ikon kustom untuk drone agar bisa berotasi
+        const droneIcon = L.divIcon({
+            className: 'drone-icon',
+            html: '🛩️', // Anda bisa ganti dengan SVG atau gambar lain
+            iconSize: [30, 30]
+        });
+
+        this.droneMarker = L.marker([-7.5563, 110.8318], { 
+            icon: droneIcon,
+            rotationAngle: 0 // Properti kustom untuk rotasi
+        }).addTo(this.map);
+
+        this.droneMarker.bindPopup("<b>Lokasi Drone</b><br>Menunggu data telemetri...");
+
+        // BARU: Inisialisasi polyline (garis rute) tapi jangan tampilkan dulu
+        this.missionPolyline = L.polyline([], { color: '#0ea5e9', weight: 3 }).addTo(this.map);
     }
 
     initializeEventListeners() {
@@ -153,11 +195,9 @@ class SevaWebInterface {
                     this.appendAIReply(message.payload);
                     break;
                 case 'user_input':
-                    // Don't auto-add user message here, it will be added when processing starts
                     this.textInput.value = message.payload;
                     break;
                 case 'voice_text_ready':
-                    // Voice text is ready, show in input and process as normal text
                     this.textInput.value = message.payload;
                     this.processVoiceText(message.payload);
                     break;
@@ -305,58 +345,41 @@ class SevaWebInterface {
         if (this.socket && this.socket.readyState === WebSocket.OPEN) {
             this.socket.send(JSON.stringify({ action: 'stop_recording' }));
         }
-        
-        // Don't enable inputs yet - wait for the voice processing to complete
     }
 
     sendTextCommand() {
         const text = this.textInput.value.trim();
         if (!text || this.isAIResponding) return;
 
-        // Check for instant commands first
         if (this.handleInstantCommands(text)) {
-            return; // Command was handled instantly
+            this.textInput.value = ''; // Clear input after instant command
+            return;
         }
 
         this.addUserMessage(text);
         this.textInput.value = '';
         this.isAIResponding = true;
         this.disableInputs();
-        this.currentAIMessage = null; // Reset for new AI response
+        this.currentAIMessage = null;
 
-        // Send to backend
         if (this.socket && this.socket.readyState === WebSocket.OPEN) {
-            this.socket.send(JSON.stringify({ 
-                action: 'send_text', 
-                payload: text 
-            }));
+            this.socket.send(JSON.stringify({ action: 'send_text', payload: text }));
         }
     }
 
     handleInstantCommands(text) {
         const lowerText = text.toLowerCase();
         
-        // Instant mode changes
-        const modeCommands = {
-            'auto': 10,
-            'qloiter': 19,
-            'qhover': 18,
-            'manual': 0,
-            'qstabilize': 17,
-            'fbwa': 5,
-            'guided': 15,
-            'rtl': 11
-        };
+        const modeCommands = { 'auto': 10, 'qloiter': 19, 'qhover': 18, 'manual': 0, 'qstabilize': 17, 'fbwa': 5, 'guided': 15, 'rtl': 11 };
 
         for (const [modeName, modeNumber] of Object.entries(modeCommands)) {
-            if (lowerText.includes(modeName)) {
+            if (lowerText === modeName) { // Match exact command for buttons
                 this.executeInstantModeChange(modeName, modeNumber);
                 this.addSystemMessage(`Instant command: Switching to ${modeName.toUpperCase()} mode`);
                 return true;
             }
         }
 
-        // Instant arm/disarm commands
         const armKeywords = ['arm', 'arming', 'hidupkan', 'nyalakan'];
         const disarmKeywords = ['disarm', 'disarming', 'matikan'];
         
@@ -372,22 +395,17 @@ class SevaWebInterface {
             return true;
         }
 
-        // RTL command
-        if (lowerText.includes('return to launch') || lowerText.includes('rtl')) {
+        if (lowerText.includes('return to launch') || lowerText === 'rtl') {
             this.executeRTL();
-            this.addSystemMessage('Instant command: Return to Launch');
             return true;
         }
 
-        return false; // No instant command found
+        return false;
     }
 
     executeInstantCommand(command) {
         if (this.socket && this.socket.readyState === WebSocket.OPEN) {
-            this.socket.send(JSON.stringify({ 
-                action: 'instant_command', 
-                payload: command 
-            }));
+            this.socket.send(JSON.stringify({ action: 'instant_command', payload: command }));
         }
     }
 
@@ -399,7 +417,6 @@ class SevaWebInterface {
             }));
         }
         
-        // Update UI immediately
         this.updateModeButtons(modeName);
         this.currentMode.textContent = modeName.charAt(0).toUpperCase() + modeName.slice(1);
     }
@@ -407,23 +424,15 @@ class SevaWebInterface {
     updateModeButtons(activeMode) {
         document.querySelectorAll('.mode-btn').forEach(btn => {
             btn.classList.remove('active');
-            if (btn.dataset.mode === activeMode.toLowerCase()) {
+            if (btn.dataset.mode.toLowerCase() === activeMode.toLowerCase()) {
                 btn.classList.add('active');
             }
         });
     }
 
     setFlightMode(mode) {
-        const modeNumbers = {
-            'manual': 0,
-            'auto': 10,
-            'qloiter': 19,
-            'qhover': 18,
-            'qstabilize': 17,
-            'fbwa': 5
-        };
-        
-        const modeNumber = modeNumbers[mode];
+        const modeNumbers = { 'manual': 0, 'auto': 10, 'qloiter': 19, 'qhover': 18, 'qstabilize': 17, 'fbwa': 5 };
+        const modeNumber = modeNumbers[mode.toLowerCase()];
         if (modeNumber !== undefined) {
             this.executeInstantModeChange(mode, modeNumber);
         }
@@ -456,10 +465,8 @@ class SevaWebInterface {
     }
 
     updateDashboardFromVehicleState(data) {
-        // Update vehicle state
         Object.assign(this.vehicleState, data);
 
-        // Update UI elements
         if (data.armed !== undefined) {
             this.armButton.textContent = data.armed ? 'Disarm' : 'Arm';
             this.armButton.className = data.armed ? 'control-btn arm-btn disarm' : 'control-btn arm-btn';
@@ -471,91 +478,74 @@ class SevaWebInterface {
             this.updateModeButtons(modeString.toLowerCase());
         }
 
-        if (data.altitude !== undefined) {
-            this.currentAltitude.textContent = `${data.altitude.toFixed(1)} m`;
+        if (data.altitude !== undefined) this.currentAltitude.textContent = `${data.altitude.toFixed(1)} m`;
+        if (data.air_speed !== undefined) this.airSpeed.textContent = `${data.air_speed.toFixed(1)} m/s`;
+        if (data.ground_speed !== undefined) this.groundSpeed.textContent = `${data.ground_speed.toFixed(1)} m/s`;
+        if (data.yaw !== undefined) this.currentYaw.textContent = `${data.yaw.toFixed(1)}°`;
+        if (data.gps_satellites !== undefined) this.gpsStatus.textContent = `${data.gps_satellites} Sat`;
+        if (data.hdop !== undefined) this.hdopValue.textContent = data.hdop.toFixed(1);
+        if (data.telemetry !== undefined) this.telemetrySignal.textContent = `${data.telemetry}%`;
+
+        // Update waypoint summary if data is available
+        if (data.waypoint_count !== undefined) document.getElementById('waypointCount').textContent = `${data.waypoint_count} Waypoints`;
+        if (data.total_distance !== undefined) document.getElementById('totalDistance').textContent = `${data.total_distance.toFixed(1)} meter`;
+        if (data.total_time !== undefined) document.getElementById('totalTime').textContent = `${data.total_time.toFixed(2)} detik`;
+
+        if (data.lat !== undefined && data.lon !== undefined) {
+            const newLatLng = [data.lat, data.lon];
+            this.droneMarker.setLatLng(newLatLng);
+            
+            if (data.yaw !== undefined) {
+                const iconElement = this.droneMarker.getElement();
+                if (iconElement) {
+                    iconElement.style.transform = `translate(-50%, -50%) rotate(${data.yaw}deg)`;
+                }
+            }
         }
 
-        if (data.air_speed !== undefined) {
-            this.airSpeed.textContent = `${data.air_speed.toFixed(1)} m/s`;
+        if (data.lat !== undefined && !this.isMapInitializedToVehicle) {
+
+        this.map.setView([data.lat, data.lon], 17);
+
+        this.isMapInitializedToVehicle = true;
+    }
+
+            if (data.waypoints && data.waypoints.length > 0) {
+                this.waypoints = data.waypoints;
+                this.missionPolyline.setLatLngs(this.waypoints); // Gambar garis antar waypoint
+                this.zoomToMission(); // Panggil fungsi zoom otomatis
         }
 
-        if (data.ground_speed !== undefined) {
-            this.groundSpeed.textContent = `${data.ground_speed.toFixed(1)} m/s`;
+    }
+    zoomToMission() {
+        if (!this.map) return;
+
+        // Kumpulkan semua titik: posisi drone saat ini DAN semua waypoints
+        const pointsToView = [];
+        if (this.droneMarker) {
+            pointsToView.push(this.droneMarker.getLatLng());
+        }
+        if (this.waypoints.length > 0) {
+            this.waypoints.forEach(wp => pointsToView.push(wp));
         }
 
-        if (data.yaw !== undefined) {
-            this.currentYaw.textContent = `${data.yaw.toFixed(1)}°`;
+        // Jika tidak ada titik sama sekali, jangan lakukan apa-apa
+        if (pointsToView.length === 0) {
+            return;
         }
 
-        if (data.gps_satellites !== undefined) {
-            this.gpsStatus.textContent = `${data.gps_satellites} Sat`;
-        }
-
-        if (data.hdop !== undefined) {
-            this.hdopValue.textContent = data.hdop.toFixed(1);
-        }
-
-        if (data.telemetry !== undefined) {
-            this.telemetrySignal.textContent = `${data.telemetry}%`;
-        }
-
-        // ESC data
-        if (data.esc_temp !== undefined) {
-            this.escTemp.textContent = `${data.esc_temp}°C`;
-        }
-
-        if (data.esc_voltage !== undefined) {
-            this.escVoltage.textContent = `${data.esc_voltage.toFixed(1)} Volt`;
-        }
-
-        if (data.esc_current !== undefined) {
-            this.escCurrent.textContent = `${data.esc_current.toFixed(1)} A`;
-        }
-
-        if (data.esc_humidity !== undefined) {
-            this.escHumidity.textContent = `${data.esc_humidity}%`;
-        }
-
-        // Waypoint info
-        if (data.waypoint_count !== undefined) {
-            document.getElementById('waypointCount').textContent = `${data.waypoint_count} Waypoints`;
-        }
-
-        if (data.total_distance !== undefined) {
-            document.getElementById('totalDistance').textContent = `${data.total_distance.toFixed(1)} meter`;
-        }
-
-        if (data.total_time !== undefined) {
-            document.getElementById('totalTime').textContent = `${data.total_time.toFixed(2)} detik`;
+        // Jika hanya ada satu titik, cukup tengahkan peta di sana
+        if (pointsToView.length === 1) {
+            this.map.setView(pointsToView[0], 17); // Zoom level 17 (cukup dekat)
+        } else {
+            // Jika ada banyak titik, gunakan fitBounds agar semua terlihat
+            const bounds = L.latLngBounds(pointsToView);
+            this.map.fitBounds(bounds, { padding: [50, 50] }); // padding agar tidak terlalu mepet ke tepi
         }
     }
 
     getModeString(modeNumber) {
-        const modes = {
-            0: 'Manual',
-            1: 'Circle',
-            2: 'Stabilize', 
-            3: 'Training',
-            4: 'Acro',
-            5: 'FBWA',
-            6: 'FBWB',
-            7: 'Cruise',
-            8: 'Autotune',
-            10: 'Auto',
-            11: 'RTL',
-            12: 'Loiter',
-            13: 'Takeoff',
-            14: 'Avoid_ADSB',
-            15: 'Guided',
-            16: 'Initializing',
-            17: 'QStabilize',
-            18: 'QHover',
-            19: 'QLoiter',
-            20: 'QLand',
-            21: 'QRTL',
-            22: 'QAutotune',
-            23: 'QAcro'
-        };
+        const modes = { 0: 'Manual', 1: 'Circle', 2: 'Stabilize', 3: 'Training', 4: 'Acro', 5: 'FBWA', 6: 'FBWB', 7: 'Cruise', 8: 'Autotune', 10: 'Auto', 11: 'RTL', 12: 'Loiter', 13: 'Takeoff', 14: 'Avoid_ADSB', 15: 'Guided', 16: 'Initializing', 17: 'QStabilize', 18: 'QHover', 19: 'QLoiter', 20: 'QLand', 21: 'QRTL', 22: 'QAutotune', 23: 'QAcro' };
         return modes[modeNumber] || `Mode ${modeNumber}`;
     }
 
@@ -592,7 +582,6 @@ function hideApiKeyModal() {
 function setApiKey() {
     const apiKey = document.getElementById('apiKeyInput').value.trim();
     if (apiKey) {
-        // Send API key to backend
         if (sevaInterface.socket && sevaInterface.socket.readyState === WebSocket.OPEN) {
             sevaInterface.socket.send(JSON.stringify({ 
                 action: 'set_api_key', 
