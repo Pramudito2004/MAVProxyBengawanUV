@@ -36,6 +36,12 @@ python3 -m pip install mavproxy pymavlink --upgrade --user
 python -m mavproxy
 ```
 
+### Upload WP
+```
+wp load "namawp.waypoints"
+```
+Nama wp diganti path file wp
+
 ### Menjalankan MAVProxy dengan master COM (jika yang sebelumnya tidak bisa)
 ```
 python -m mavproxy --master=<COM berapa>
