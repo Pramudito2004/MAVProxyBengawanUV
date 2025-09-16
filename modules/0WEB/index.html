@@ -13,7 +13,7 @@
 <body>
     <header class="header-bar">
         <div class="logo-container">
-            <img src="logo.png" alt="Logo" class="logo">
+            <img src="bengawanputih.jpg" alt="Logo" class="logo">
         </div>
         <div class="header-center">
             <div id="connectionStatus" class="connection-status status-disconnected">
@@ -24,6 +24,8 @@
             <span>Main Dashboard</span>
             <button class="menu-button" onclick="showApiKeyModal()">⚙️</button>
         </div>
+        <button class="control-btn mission-btn" onclick="sevaInterface.requestWaypoints()">Show Mission</button>
+
     </header>
 
     <div id="apiKeyModal" class="modal">
@@ -67,6 +69,7 @@
                 <div class="control-title">Flight Control</div>
                 <button class="control-btn return-btn">Return to Launch</button>
                 <button class="control-btn arm-btn" id="armButton">Arm</button>
+
                 <div class="voice-control">
                     <button class="voice-button" id="recordButton">🎙️</button>
                     <div class="voice-label">Command Voice</div>

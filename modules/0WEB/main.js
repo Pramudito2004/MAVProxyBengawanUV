@@ -1,3 +1,4 @@
+// Enhanced Seva Web Interface Class
 class SevaWebInterface {
     constructor() {
         this.socket = null;
@@ -6,40 +7,17 @@ class SevaWebInterface {
         this.currentAIMessage = null;
         this.speechBuffer = "";
         
-        // =================================================================
-        // PROPERTI BARU UNTUK PETA LEAFLET
-        // =================================================================
+        // Map and waypoint management
         this.map = null;
-        this.droneMarker = null; // Kita akan butuh ini nanti untuk menggerakkan marker
-        this.missionPolyline = null; // BARU: Untuk menggambar garis rute
+        this.droneMarker = null;
+        this.missionPolyline = null;
         this.waypoints = [];
+        this.waypointMarkers = [];
         this.isMapInitializedToVehicle = false;
-
-
-        // UI Elements
-        this.recordButton = document.getElementById('recordButton');
-        this.sendButton = document.getElementById('sendButton');
-        this.textInput = document.getElementById('textInput');
-        this.chatMessages = document.getElementById('chatMessages');
-        this.statusBar = document.getElementById('statusBar');
-        this.connectionStatus = document.getElementById('connectionStatus');
-        this.armButton = document.getElementById('armButton');
         
-        // Dashboard elements
-        this.currentMode = document.getElementById('currentMode');
-        this.currentAltitude = document.getElementById('currentAltitude');
-        this.airSpeed = document.getElementById('airSpeed');
-        this.currentYaw = document.getElementById('currentYaw');
-        this.groundSpeed = document.getElementById('groundSpeed');
-        this.gpsStatus = document.getElementById('gpsStatus');
-        this.hdopValue = document.getElementById('hdopValue');
-        this.telemetrySignal = document.getElementById('telemetrySignal');
-        // Hapus referensi ke elemen ESC jika tidak ada di HTML Anda
-        // this.escTemp = document.getElementById('escTemp'); 
-        // this.escVoltage = document.getElementById('escVoltage');
-        // this.escCurrent = document.getElementById('escCurrent');
-        // this.escHumidity = document.getElementById('escHumidity');
-
+        // UI Elements
+        this.initializeUIElements();
+        
         // Speech synthesis for TTS
         this.speechSynth = window.speechSynthesis;
         this.currentUtterance = null;
@@ -50,16 +28,18 @@ class SevaWebInterface {
             mode: 0,
             altitude: 0,
             speed: 0,
+            pitch: 0,
+            roll: 0,
+            yaw: 0,
             gps_satellites: 0,
             hdop: 0,
-            battery_percentage: 100
+            battery_percentage: 100,
+            lat: 0,
+            lon: 0
         };
-
-        // =================================================================
-        // INISIALISASI PETA LEAFLET DITARUH DI SINI
-        // =================================================================
+        
+        // Initialize components
         this.initializeMap();
-
         this.initializeEventListeners();
         this.connectWebSocket();
         
@@ -67,36 +47,84 @@ class SevaWebInterface {
         setInterval(() => this.requestVehicleState(), 2000);
     }
     
-initializeMap() {
-        this.map = L.map('map').setView([-2.5489, 118.0149], 5);
+    initializeUIElements() {
+        // Main controls
+        this.recordButton = document.getElementById('recordButton');
+        this.sendButton = document.getElementById('sendButton');
+        this.textInput = document.getElementById('textInput');
+        this.chatMessages = document.getElementById('chatMessages');
+        this.statusBar = document.getElementById('statusBar');
+        this.connectionStatus = document.getElementById('connectionStatus');
+        this.armButton = document.getElementById('armButton');
+        
+        // Telemetry displays
+        this.currentMode = document.getElementById('currentMode');
+        this.currentAltitude = document.getElementById('currentAltitude');
+        this.airSpeed = document.getElementById('airSpeed');
+        this.currentYaw = document.getElementById('currentYaw');
+        this.groundSpeed = document.getElementById('groundSpeed');
+        this.gpsStatus = document.getElementById('gpsStatus');
+        this.hdopValue = document.getElementById('hdopValue');
+        this.telemetrySignal = document.getElementById('telemetrySignal');
+        this.gcsGpsStatus = document.getElementById('gcsGpsStatus');
+        
+        // Status panel short displays
+        this.gpsStatusShort = document.getElementById('gpsStatusShort');
+        this.batteryShort = document.getElementById('batteryShort');
+        this.altitudeShort = document.getElementById('altitudeShort');
+        this.speedShort = document.getElementById('speedShort');
+        
+        // Mission displays
+        this.waypointCount = document.getElementById('waypointCount');
+        this.totalDistance = document.getElementById('totalDistance');
+        this.totalTime = document.getElementById('totalTime');
+        this.currentWaypointNumber = document.getElementById('currentWaypointNumber');
+        this.missionStatus = document.getElementById('missionStatus');
+    }
+    
+    initializeMap() {
+        // Initialize Leaflet map
+        this.map = L.map('map').setView([-2.5489, 118.0149], 6);
 
         L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
             maxZoom: 19,
             attribution: '&copy; <a href="http://www.openstreetmap.org/copyright">OpenStreetMap</a>'
         }).addTo(this.map);
         
-        // BARU: Buat ikon kustom untuk drone agar bisa berotasi
+        // Create drone marker
         const droneIcon = L.divIcon({
             className: 'drone-icon',
-            html: '🛩️', // Anda bisa ganti dengan SVG atau gambar lain
+            html: '<div style="background: #10b981; color: white; border-radius: 50%; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; font-size: 18px; border: 2px solid white; box-shadow: 0 2px 8px rgba(0,0,0,0.3);">🛩️</div>',
             iconSize: [30, 30]
         });
 
         this.droneMarker = L.marker([-7.5563, 110.8318], { 
             icon: droneIcon,
-            rotationAngle: 0 // Properti kustom untuk rotasi
+            rotationAngle: 0
         }).addTo(this.map);
 
-        this.droneMarker.bindPopup("<b>Lokasi Drone</b><br>Menunggu data telemetri...");
+        this.droneMarker.bindPopup("<b>Vehicle Location</b><br>Waiting for telemetry data...");
 
-        // BARU: Inisialisasi polyline (garis rute) tapi jangan tampilkan dulu
-        this.missionPolyline = L.polyline([], { color: '#0ea5e9', weight: 3 }).addTo(this.map);
+        // Initialize mission polyline
+        this.missionPolyline = L.polyline([], { 
+            color: '#0ea5e9', 
+            weight: 3,
+            opacity: 0.8
+        }).addTo(this.map);
+        
+        console.log('Map initialized');
     }
 
     initializeEventListeners() {
-        // Voice recording - Push to talk (hold and release)
-        this.recordButton.addEventListener('mousedown', () => this.startRecording());
-        this.recordButton.addEventListener('mouseup', () => this.stopRecording());
+        // Voice recording - Push to talk
+        this.recordButton.addEventListener('mousedown', (e) => {
+            e.preventDefault();
+            this.startRecording();
+        });
+        this.recordButton.addEventListener('mouseup', (e) => {
+            e.preventDefault();
+            this.stopRecording();
+        });
         this.recordButton.addEventListener('mouseleave', () => this.stopRecording());
         
         // Touch events for mobile
@@ -133,12 +161,14 @@ initializeMap() {
             this.executeRTL();
         });
 
-        // Handle window closing to stop any ongoing speech
+        // Handle window closing
         window.addEventListener('beforeunload', () => {
             if (this.currentUtterance) {
                 this.speechSynth.cancel();
             }
         });
+        
+        console.log('Event listeners initialized');
     }
 
     connectWebSocket() {
@@ -155,6 +185,12 @@ initializeMap() {
                 console.log('WebSocket connected to MAVProxy');
                 this.updateConnectionStatus(true);
                 this.addSystemMessage('Connected to MAVProxy - Seva AI ready');
+                
+                // Request initial data
+                setTimeout(() => {
+                    this.requestVehicleState();
+                    this.requestWaypoints();
+                }, 1000);
             };
 
             this.socket.onmessage = (event) => {
@@ -165,10 +201,9 @@ initializeMap() {
                 console.log('WebSocket connection closed');
                 this.updateConnectionStatus(false);
                 this.addSystemMessage('Disconnected from MAVProxy - Attempting reconnection...');
-                // Only reconnect if not manually closed
-                if (this.socket.readyState === WebSocket.CLOSED) {
-                    setTimeout(() => this.connectWebSocket(), 3000);
-                }
+                
+                // Auto-reconnect
+                setTimeout(() => this.connectWebSocket(), 3000);
             };
 
             this.socket.onerror = (error) => {
@@ -204,6 +239,9 @@ initializeMap() {
                 case 'vehicle_state':
                     this.updateDashboardFromVehicleState(message.payload);
                     break;
+                case 'waypoints_data':
+                    this.updateWaypoints(message.payload);
+                    break;
                 default:
                     console.log('Unknown message type:', message.type);
             }
@@ -212,15 +250,197 @@ initializeMap() {
         }
     }
 
+    updateWaypoints(data) {
+        console.log('Updating waypoints:', data);
+        
+        if (data.waypoints && data.waypoints.length > 0) {
+            this.waypoints = data.waypoints;
+            
+            // Update UI displays
+            if (this.waypointCount) this.waypointCount.textContent = `${data.count} Waypoints`;
+            if (this.totalDistance) this.totalDistance.textContent = `${data.total_distance.toFixed(1)} meters`;
+            if (this.totalTime) this.totalTime.textContent = `${data.estimated_time.toFixed(1)} seconds`;
+            if (this.currentWaypointNumber) this.currentWaypointNumber.textContent = `WP ${data.current_waypoint}`;
+            if (this.missionStatus) this.missionStatus.textContent = data.count > 0 ? 'Mission Loaded' : 'No Mission';
+            
+            // Display waypoints on map
+            this.displayWaypointsOnMap(data.waypoints);
+            
+            // Add system message
+            this.addSystemMessage(`Mission loaded: ${data.count} waypoints, ${data.total_distance.toFixed(0)}m total distance`);
+            
+            console.log(`Displayed ${data.count} waypoints on map`);
+        } else {
+            // No waypoints
+            if (this.waypointCount) this.waypointCount.textContent = '0 Waypoints';
+            if (this.totalDistance) this.totalDistance.textContent = '0 meters';
+            if (this.totalTime) this.totalTime.textContent = '0 seconds';
+            if (this.missionStatus) this.missionStatus.textContent = 'No Mission';
+            
+            // Clear map
+            this.clearWaypointsFromMap();
+        }
+    }
+
+    displayWaypointsOnMap(waypoints) {
+        // Clear existing waypoint markers
+        this.clearWaypointsFromMap();
+        
+        // Add new waypoint markers
+        waypoints.forEach((wp, index) => {
+            if (wp.lat && wp.lon && wp.lat !== 0 && wp.lon !== 0) {
+                const marker = L.marker([wp.lat, wp.lon], {
+                    icon: L.divIcon({
+                        className: 'waypoint-marker',
+                        html: `<div style="background: #0ea5e9; color: white; border-radius: 50%; width: 25px; height: 25px; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 11px; border: 2px solid white; box-shadow: 0 2px 6px rgba(0,0,0,0.3);">${index}</div>`,
+                        iconSize: [25, 25]
+                    })
+                }).addTo(this.map);
+                
+                // Popup with waypoint details
+                let popupContent = `<b>Waypoint ${index}</b><br>`;
+                popupContent += `Alt: ${wp.alt}m<br>`;
+                popupContent += `Cmd: ${wp.command}<br>`;
+                popupContent += `Lat: ${wp.lat.toFixed(6)}<br>`;
+                popupContent += `Lon: ${wp.lon.toFixed(6)}`;
+                
+                marker.bindPopup(popupContent);
+                this.waypointMarkers.push(marker);
+            }
+        });
+        
+        // Update polyline with waypoint path
+        const validWaypoints = waypoints.filter((wp, index) => {
+        return index > 0 && // Skip waypoint 0
+            wp.lat && wp.lon && 
+            Math.abs(wp.lat) > 0.0001 && 
+            Math.abs(wp.lon) > 0.0001 &&
+            Math.abs(wp.lat) <= 90 && 
+            Math.abs(wp.lon) <= 180;
+    });
+        if (validWaypoints.length > 0) {
+            const latLngs = validWaypoints.map(wp => [wp.lat, wp.lon]);
+            this.missionPolyline.setLatLngs(latLngs);
+            
+            // Auto-zoom to fit mission if we have multiple points
+            if (latLngs.length > 1) {
+                // Include drone position if available
+                const allPoints = [...latLngs];
+                if (this.vehicleState.lat !== 0 && this.vehicleState.lon !== 0) {
+                    allPoints.push([this.vehicleState.lat, this.vehicleState.lon]);
+                }
+                
+                const bounds = L.latLngBounds(allPoints);
+                this.map.fitBounds(bounds, { padding: [30, 30] });
+            }
+        }
+    }
+
+    clearWaypointsFromMap() {
+        // Remove existing waypoint markers
+        this.waypointMarkers.forEach(marker => {
+            this.map.removeLayer(marker);
+        });
+        this.waypointMarkers = [];
+        
+        // Clear polyline
+        this.missionPolyline.setLatLngs([]);
+    }
+
+    requestWaypoints() {
+        if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+            this.socket.send(JSON.stringify({ action: 'get_waypoints' }));
+            console.log('Requested waypoints from MAVProxy');
+        }
+    }
+
+    updateDashboardFromVehicleState(data) {
+        Object.assign(this.vehicleState, data);
+        
+        // Update ARM/DISARM button
+        if (data.armed !== undefined) {
+            this.armButton.textContent = data.armed ? 'DISARM' : 'ARM';
+            this.armButton.className = data.armed ? 'control-btn arm-btn disarm' : 'control-btn arm-btn';
+        }
+
+        // Update flight mode
+        if (data.mode !== undefined) {
+            const modeString = this.getModeString(data.mode);
+            if (this.currentMode) this.currentMode.textContent = modeString;
+            this.updateModeButtons(modeString.toLowerCase());
+        }
+
+        // Update detailed telemetry
+        if (data.altitude !== undefined && this.currentAltitude) {
+            this.currentAltitude.textContent = `${data.altitude.toFixed(1)} m`;
+            this.altitudeShort.textContent = `${data.altitude.toFixed(0)}m`;
+        }
+        if (data.air_speed !== undefined && this.airSpeed) {
+            this.airSpeed.textContent = `${data.air_speed.toFixed(1)} m/s`;
+            this.speedShort.textContent = `${data.air_speed.toFixed(0)}m/s`;
+        }
+        if (data.ground_speed !== undefined && this.groundSpeed) {
+            this.groundSpeed.textContent = `${data.ground_speed.toFixed(1)} m/s`;
+        }
+        if (data.yaw !== undefined && this.currentYaw) {
+            this.currentYaw.textContent = `${data.yaw.toFixed(1)}°`;
+        }
+        if (data.gps_satellites !== undefined) {
+            if (this.gpsStatus) this.gpsStatus.textContent = `${data.gps_satellites}`;
+            if (this.gpsStatusShort) this.gpsStatusShort.textContent = `${data.gps_satellites} SAT`;
+            
+            // Update GPS status indicator
+            if (this.gcsGpsStatus) {
+                if (data.gps_satellites >= 6) {
+                    this.gcsGpsStatus.textContent = '3D Fix';
+                    this.gcsGpsStatus.className = 'telemetry-value gcs-gps-status fix-3d';
+                } else if (data.gps_satellites >= 4) {
+                    this.gcsGpsStatus.textContent = '2D Fix';
+                    this.gcsGpsStatus.className = 'telemetry-value gcs-gps-status fix-2d';
+                } else {
+                    this.gcsGpsStatus.textContent = 'No Fix';
+                    this.gcsGpsStatus.className = 'telemetry-value gcs-gps-status';
+                }
+            }
+        }
+        if (data.hdop !== undefined && this.hdopValue) {
+            this.hdopValue.textContent = data.hdop.toFixed(1);
+        }
+        if (data.telemetry !== undefined && this.telemetrySignal) {
+            this.telemetrySignal.textContent = `${data.telemetry}%`;
+        }
+        if (data.battery_percentage !== undefined && this.batteryShort) {
+            this.batteryShort.textContent = `${data.battery_percentage}%`;
+        }
+
+        // Update map with vehicle position
+        if (data.lat !== undefined && data.lon !== undefined && data.lat !== 0 && data.lon !== 0) {
+            const newLatLng = [data.lat, data.lon];
+            this.droneMarker.setLatLng(newLatLng);
+            
+            // Update popup with current data
+            let popupContent = '<b>Vehicle Position</b><br>';
+            popupContent += `Alt: ${(data.altitude || 0).toFixed(1)}m<br>`;
+            popupContent += `Speed: ${(data.air_speed || 0).toFixed(1)}m/s<br>`;
+            popupContent += `GPS: ${data.gps_satellites || 0} sats<br>`;
+            popupContent += `Mode: ${this.getModeString(data.mode || 0)}`;
+            this.droneMarker.bindPopup(popupContent);
+            
+            // Auto-center map on first GPS fix
+            if (!this.isMapInitializedToVehicle) {
+                this.map.setView(newLatLng, 15);
+                this.isMapInitializedToVehicle = true;
+                console.log('Map centered on vehicle position');
+            }
+        }
+    }
+
     processVoiceText(text) {
-        // Treat voice input exactly like typing text manually
         this.addUserMessage(text);
         this.isAIResponding = true;
         this.disableInputs();
-        this.currentAIMessage = null; // Reset for new AI response
-        this.updateStatus('Seva is thinking...');
-        
-        // Text is already being processed by backend, just wait for AI response
+        this.currentAIMessage = null;
+        this.updateStatus('Seva is processing...');
     }
 
     updateConnectionStatus(connected) {
@@ -267,7 +487,6 @@ initializeMap() {
     }
 
     appendAIReply(text) {
-        // Find the last AI message or create a new one
         if (!this.currentAIMessage) {
             this.currentAIMessage = document.createElement('div');
             this.currentAIMessage.className = 'message ai-message';
@@ -279,13 +498,10 @@ initializeMap() {
 
         // Buffer text for speech synthesis
         this.speechBuffer += text;
-        
-        // Check for complete sentences and speak them
         this.processSpeechBuffer();
     }
 
     processSpeechBuffer() {
-        // Look for complete sentences (ending with . ! ? or newline)
         const sentences = this.speechBuffer.match(/[^.!?\n]*[.!?\n]/g);
         
         if (sentences) {
@@ -295,7 +511,6 @@ initializeMap() {
                 }
             });
             
-            // Remove spoken sentences from buffer
             this.speechBuffer = this.speechBuffer.replace(/[^.!?\n]*[.!?\n]/g, '');
         }
     }
@@ -303,14 +518,12 @@ initializeMap() {
     speakText(text) {
         if (!this.speechSynth || !text.trim()) return;
 
-        // Create new utterance
         const utterance = new SpeechSynthesisUtterance(text);
-        utterance.lang = 'id-ID'; // Indonesian language
+        utterance.lang = 'en-US';
         utterance.rate = 0.9;
         utterance.pitch = 1;
         utterance.volume = 0.8;
 
-        // Queue the speech
         this.speechSynth.speak(utterance);
     }
 
@@ -327,7 +540,6 @@ initializeMap() {
         this.disableInputs();
         this.updateStatus('Recording... (hold button and speak)');
 
-        // Send start recording command to backend
         if (this.socket && this.socket.readyState === WebSocket.OPEN) {
             this.socket.send(JSON.stringify({ action: 'start_recording' }));
         }
@@ -341,7 +553,6 @@ initializeMap() {
         this.recordButton.textContent = '🎙️';
         this.updateStatus('Processing voice...');
 
-        // Send stop recording command to backend
         if (this.socket && this.socket.readyState === WebSocket.OPEN) {
             this.socket.send(JSON.stringify({ action: 'stop_recording' }));
         }
@@ -352,7 +563,7 @@ initializeMap() {
         if (!text || this.isAIResponding) return;
 
         if (this.handleInstantCommands(text)) {
-            this.textInput.value = ''; // Clear input after instant command
+            this.textInput.value = '';
             return;
         }
 
@@ -370,33 +581,46 @@ initializeMap() {
     handleInstantCommands(text) {
         const lowerText = text.toLowerCase();
         
-        const modeCommands = { 'auto': 10, 'qloiter': 19, 'qhover': 18, 'manual': 0, 'qstabilize': 17, 'fbwa': 5, 'guided': 15, 'rtl': 11 };
+        // Mode commands
+        const modeCommands = { 
+            'auto': 10, 'qloiter': 19, 'qhover': 18, 'manual': 0, 
+            'qstabilize': 17, 'fbwa': 5, 'guided': 15, 'rtl': 11 
+        };
 
         for (const [modeName, modeNumber] of Object.entries(modeCommands)) {
-            if (lowerText === modeName) { // Match exact command for buttons
+            if (lowerText === modeName || lowerText === `set ${modeName}` || lowerText === `mode ${modeName}`) {
                 this.executeInstantModeChange(modeName, modeNumber);
-                this.addSystemMessage(`Instant command: Switching to ${modeName.toUpperCase()} mode`);
+                this.addSystemMessage(`Command executed: Switching to ${modeName.toUpperCase()} mode`);
                 return true;
             }
         }
 
-        const armKeywords = ['arm', 'arming', 'hidupkan', 'nyalakan'];
-        const disarmKeywords = ['disarm', 'disarming', 'matikan'];
+        // Arm/Disarm commands
+        const armKeywords = ['arm', 'arming', 'enable motors'];
+        const disarmKeywords = ['disarm', 'disarming', 'disable motors', 'emergency stop'];
         
         if (disarmKeywords.some(keyword => lowerText.includes(keyword))) {
             this.executeInstantCommand('disarm');
-            this.addSystemMessage('Instant command: FORCE DISARM sent');
+            this.addSystemMessage('Command executed: FORCE DISARM');
             return true;
         }
         
         if (armKeywords.some(keyword => lowerText.includes(keyword))) {
             this.executeInstantCommand('arm');
-            this.addSystemMessage('Instant command: ARM sent');
+            this.addSystemMessage('Command executed: ARM MOTORS');
             return true;
         }
 
+        // RTL command
         if (lowerText.includes('return to launch') || lowerText === 'rtl') {
             this.executeRTL();
+            return true;
+        }
+
+        // Show mission command
+        if (lowerText.includes('show mission') || lowerText.includes('load mission') || lowerText === 'mission') {
+            this.requestWaypoints();
+            this.addSystemMessage('Loading mission data...');
             return true;
         }
 
@@ -418,7 +642,9 @@ initializeMap() {
         }
         
         this.updateModeButtons(modeName);
-        this.currentMode.textContent = modeName.charAt(0).toUpperCase() + modeName.slice(1);
+        if (this.currentMode) {
+            this.currentMode.textContent = modeName.charAt(0).toUpperCase() + modeName.slice(1);
+        }
     }
 
     updateModeButtons(activeMode) {
@@ -431,7 +657,10 @@ initializeMap() {
     }
 
     setFlightMode(mode) {
-        const modeNumbers = { 'manual': 0, 'auto': 10, 'qloiter': 19, 'qhover': 18, 'qstabilize': 17, 'fbwa': 5 };
+        const modeNumbers = { 
+            'manual': 0, 'auto': 10, 'qloiter': 19, 'qhover': 18, 
+            'qstabilize': 17, 'fbwa': 5 
+        };
         const modeNumber = modeNumbers[mode.toLowerCase()];
         if (modeNumber !== undefined) {
             this.executeInstantModeChange(mode, modeNumber);
@@ -464,89 +693,15 @@ initializeMap() {
         }
     }
 
-    updateDashboardFromVehicleState(data) {
-        Object.assign(this.vehicleState, data);
-
-        if (data.armed !== undefined) {
-            this.armButton.textContent = data.armed ? 'Disarm' : 'Arm';
-            this.armButton.className = data.armed ? 'control-btn arm-btn disarm' : 'control-btn arm-btn';
-        }
-
-        if (data.mode !== undefined) {
-            const modeString = this.getModeString(data.mode);
-            this.currentMode.textContent = modeString;
-            this.updateModeButtons(modeString.toLowerCase());
-        }
-
-        if (data.altitude !== undefined) this.currentAltitude.textContent = `${data.altitude.toFixed(1)} m`;
-        if (data.air_speed !== undefined) this.airSpeed.textContent = `${data.air_speed.toFixed(1)} m/s`;
-        if (data.ground_speed !== undefined) this.groundSpeed.textContent = `${data.ground_speed.toFixed(1)} m/s`;
-        if (data.yaw !== undefined) this.currentYaw.textContent = `${data.yaw.toFixed(1)}°`;
-        if (data.gps_satellites !== undefined) this.gpsStatus.textContent = `${data.gps_satellites} Sat`;
-        if (data.hdop !== undefined) this.hdopValue.textContent = data.hdop.toFixed(1);
-        if (data.telemetry !== undefined) this.telemetrySignal.textContent = `${data.telemetry}%`;
-
-        // Update waypoint summary if data is available
-        if (data.waypoint_count !== undefined) document.getElementById('waypointCount').textContent = `${data.waypoint_count} Waypoints`;
-        if (data.total_distance !== undefined) document.getElementById('totalDistance').textContent = `${data.total_distance.toFixed(1)} meter`;
-        if (data.total_time !== undefined) document.getElementById('totalTime').textContent = `${data.total_time.toFixed(2)} detik`;
-
-        if (data.lat !== undefined && data.lon !== undefined) {
-            const newLatLng = [data.lat, data.lon];
-            this.droneMarker.setLatLng(newLatLng);
-            
-            if (data.yaw !== undefined) {
-                const iconElement = this.droneMarker.getElement();
-                if (iconElement) {
-                    iconElement.style.transform = `translate(-50%, -50%) rotate(${data.yaw}deg)`;
-                }
-            }
-        }
-
-        if (data.lat !== undefined && !this.isMapInitializedToVehicle) {
-
-        this.map.setView([data.lat, data.lon], 17);
-
-        this.isMapInitializedToVehicle = true;
-    }
-
-            if (data.waypoints && data.waypoints.length > 0) {
-                this.waypoints = data.waypoints;
-                this.missionPolyline.setLatLngs(this.waypoints); // Gambar garis antar waypoint
-                this.zoomToMission(); // Panggil fungsi zoom otomatis
-        }
-
-    }
-    zoomToMission() {
-        if (!this.map) return;
-
-        // Kumpulkan semua titik: posisi drone saat ini DAN semua waypoints
-        const pointsToView = [];
-        if (this.droneMarker) {
-            pointsToView.push(this.droneMarker.getLatLng());
-        }
-        if (this.waypoints.length > 0) {
-            this.waypoints.forEach(wp => pointsToView.push(wp));
-        }
-
-        // Jika tidak ada titik sama sekali, jangan lakukan apa-apa
-        if (pointsToView.length === 0) {
-            return;
-        }
-
-        // Jika hanya ada satu titik, cukup tengahkan peta di sana
-        if (pointsToView.length === 1) {
-            this.map.setView(pointsToView[0], 17); // Zoom level 17 (cukup dekat)
-        } else {
-            // Jika ada banyak titik, gunakan fitBounds agar semua terlihat
-            const bounds = L.latLngBounds(pointsToView);
-            this.map.fitBounds(bounds, { padding: [50, 50] }); // padding agar tidak terlalu mepet ke tepi
-        }
-    }
-
     getModeString(modeNumber) {
-        const modes = { 0: 'Manual', 1: 'Circle', 2: 'Stabilize', 3: 'Training', 4: 'Acro', 5: 'FBWA', 6: 'FBWB', 7: 'Cruise', 8: 'Autotune', 10: 'Auto', 11: 'RTL', 12: 'Loiter', 13: 'Takeoff', 14: 'Avoid_ADSB', 15: 'Guided', 16: 'Initializing', 17: 'QStabilize', 18: 'QHover', 19: 'QLoiter', 20: 'QLand', 21: 'QRTL', 22: 'QAutotune', 23: 'QAcro' };
-        return modes[modeNumber] || `Mode ${modeNumber}`;
+        const modes = { 
+            0: 'MANUAL', 1: 'CIRCLE', 2: 'STABILIZE', 3: 'TRAINING', 4: 'ACRO', 
+            5: 'FBWA', 6: 'FBWB', 7: 'CRUISE', 8: 'AUTOTUNE', 10: 'AUTO', 
+            11: 'RTL', 12: 'LOITER', 13: 'TAKEOFF', 14: 'AVOID_ADSB', 15: 'GUIDED', 
+            16: 'INITIALIZING', 17: 'QSTABILIZE', 18: 'QHOVER', 19: 'QLOITER', 
+            20: 'QLAND', 21: 'QRTL', 22: 'QAUTOTUNE', 23: 'QACRO' 
+        };
+        return modes[modeNumber] || `MODE_${modeNumber}`;
     }
 
     disableInputs() {
@@ -559,7 +714,7 @@ initializeMap() {
         this.sendButton.disabled = false;
         this.textInput.disabled = false;
         this.recordButton.disabled = false;
-        this.textInput.focus();
+        if (this.textInput) this.textInput.focus();
     }
 
     sendMessage(action, payload = null) {
@@ -589,20 +744,28 @@ function setApiKey() {
             }));
         }
         hideApiKeyModal();
-        sevaInterface.addSystemMessage('OpenAI API Key updated');
+        sevaInterface.addSystemMessage('OpenAI API Key updated successfully');
     }
 }
 
-// Initialize the interface when page loads
+// Initialize interface when page loads
 let sevaInterface;
 document.addEventListener('DOMContentLoaded', () => {
     sevaInterface = new SevaWebInterface();
+    
+    // Add welcome messages
+    setTimeout(() => {
+        if (sevaInterface.chatMessages.children.length <= 2) { // Only add if not many messages already
+            sevaInterface.addSystemMessage('Enhanced GCS Interface Ready');
+            sevaInterface.addSystemMessage('Voice commands, mission planning, and real-time telemetry active');
+        }
+    }, 1500);
 });
 
-// Handle API key modal keyboard events
+// Handle modal keyboard events
 document.addEventListener('keydown', (e) => {
     const modal = document.getElementById('apiKeyModal');
-    if (modal.style.display === 'block') {
+    if (modal && modal.style.display === 'block') {
         if (e.key === 'Enter') {
             setApiKey();
         } else if (e.key === 'Escape') {

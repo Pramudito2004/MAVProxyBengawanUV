@@ -200,7 +200,7 @@ class ChatWindow:
         self.chat_voice_to_text = chat_voice_to_text.chat_voice_to_text()
         
         # Enhanced managers
-        self.tts_manager = TTSManager()
+        # self.tts_manager = TTSManager()
         self.command_interceptor = CommandInterceptor(mpstate, self._update_status)
         
         # UI state
@@ -507,7 +507,7 @@ class ChatWindow:
         wx.CallAfter(self.chat_display.AppendText, text)
         
         # Add to TTS queue
-        self.tts_manager.add_text_chunk(text)
+        # self.tts_manager.add_text_chunk(text)
     
     def _update_status(self, text: str):
         """Update status display"""
@@ -516,7 +516,7 @@ class ChatWindow:
         # Handle completion
         completion_states = ["completed", "failed", "cancelled", "expired", "done"]
         if text.lower() in completion_states:
-            self.tts_manager.flush_buffer()
+            # self.tts_manager.flush_buffer()
             wx.CallAfter(self.chat_display.AppendText, "\n" + "="*50 + "\n\n")
     
     def _set_processing_state(self, processing: bool):
@@ -628,7 +628,7 @@ class ChatWindow:
     
     def _on_close(self, event):
         """Handle window closing"""
-        self.tts_manager.shutdown()
+        # self.tts_manager.shutdown()
         self.frame.Destroy()
         logging.info("Chat window closed")
     
@@ -644,6 +644,8 @@ class ChatWindow:
     def close(self):
         """Close the chat window"""
         self._on_close(None)
+    
+    
 
 
 # Maintain compatibility with original interface

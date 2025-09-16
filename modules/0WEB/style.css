@@ -418,7 +418,6 @@ body {
     color: #10b981;
 }
 
-/* Drone Information - Layout Persis seperti gambar */
 .drone-info-container {
     background: #2D3336;
     border-radius: 15px;
@@ -479,7 +478,6 @@ body {
     line-height: 1;
 }
 
-/* Mode específico */
 .drone-info-value.flight-mode {
     color: #10b981;
     font-size: 2.2rem;
@@ -489,7 +487,7 @@ body {
     font-size: 24px;
     text-align: center;
     line-height: 30px;
-    transition: transform 0.2s linear; /* Animasi rotasi yang mulus */
+    transition: transform 0.2s linear;
 }
 
 /* GPS Status styling - horizontal layout */
@@ -514,7 +512,6 @@ body {
     gap: 6px;
 }
 
-/* ESC Grid na parte inferior direita */
 .esc-grid {
     display: grid;
     grid-template-columns: 1fr 1fr;

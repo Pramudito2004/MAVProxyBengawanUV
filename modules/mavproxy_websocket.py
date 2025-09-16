@@ -50,6 +50,9 @@ class WebSocketBridgeModule(mp_module.MPModule):
                     if action == 'start_recording':
                         Thread(target=self.handle_recording).start()
 
+                    elif action == 'stop_recording':
+                        self.handle_stop_recording()
+
                     elif action == 'send_text':
                         payload = data.get('payload')
                         Thread(target=self.handle_text_command, args=(payload,)).start()
@@ -60,6 +63,9 @@ class WebSocketBridgeModule(mp_module.MPModule):
 
                     elif action == 'get_vehicle_state':
                         Thread(target=self.handle_get_vehicle_state).start()
+
+                    elif action == 'get_waypoints':
+                        Thread(target=self.handle_get_waypoints).start()
 
                     elif action == 'instant_command':
                         command = data.get('payload')
@@ -85,7 +91,7 @@ class WebSocketBridgeModule(mp_module.MPModule):
             self.send_status_update("Error: Chat module not available")
             return
 
-        # Create voice handler directly (skip searching)
+        # Create voice handler directly
         try:
             from MAVProxy.modules.mavproxy_chat import chat_voice_to_text
             voice_handler = chat_voice_to_text.chat_voice_to_text()
@@ -98,7 +104,7 @@ class WebSocketBridgeModule(mp_module.MPModule):
         
         self.send_status_update("Recording...")
         
-        # Start fast recording
+        # Start recording
         def start_recording_loop():
             try:
                 from MAVProxy.modules.mavproxy_chat import chat_voice_to_text
@@ -172,10 +178,10 @@ class WebSocketBridgeModule(mp_module.MPModule):
             self.send_status_update("No speech detected")
             return
         
-        # Send the converted text to web interface for display in input box
+        # Send the converted text to web interface
         self.send_message_to_client('voice_text_ready', text.strip())
         
-        # Process as regular text command (this will add user message and get AI response)
+        # Process as regular text command
         self.handle_text_command(text.strip())
 
     def handle_text_command(self, text):
@@ -196,28 +202,13 @@ class WebSocketBridgeModule(mp_module.MPModule):
         # Try to access OpenAI through chat_window
         openai_handler = None
         
-        # Method 1: Check if chat_window exists and has been created
+        # Method 1: Check if chat_window exists
         if hasattr(chat_module, 'chat_window') and chat_module.chat_window:
             if hasattr(chat_module.chat_window, 'chat_openai'):
                 openai_handler = chat_module.chat_window.chat_openai
                 print("WebSocket Bridge: Using chat_window.chat_openai")
-            else:
-                print("WebSocket Bridge: chat_window exists but no chat_openai")
-                print(f"WebSocket Bridge: chat_window attributes: {dir(chat_module.chat_window)}")
         
-        # Method 2: If chat_window not created yet, trigger creation
-        elif hasattr(chat_module, 'create_chat_window'):
-            print("WebSocket Bridge: Creating chat window...")
-            # Wait for chat window to be created
-            import time
-            time.sleep(1)  # Give time for window creation
-            
-            if hasattr(chat_module, 'chat_window') and chat_module.chat_window:
-                if hasattr(chat_module.chat_window, 'chat_openai'):
-                    openai_handler = chat_module.chat_window.chat_openai
-                    print("WebSocket Bridge: Using newly created chat_window.chat_openai")
-        
-        # Method 3: Try to create OpenAI handler directly
+        # Method 2: Try to create OpenAI handler directly
         if not openai_handler:
             print("WebSocket Bridge: Attempting to create OpenAI handler directly...")
             try:
@@ -242,14 +233,110 @@ class WebSocketBridgeModule(mp_module.MPModule):
     def handle_set_api_key(self, api_key):
         chat_module = self.get_chat_module()
         if chat_module and api_key:
-            chat_module.chat_openai.set_api_key(api_key)
-            if hasattr(chat_module, 'chat_voice_to_text'):
-                chat_module.chat_openai.chat_voice_to_text.set_api_key(api_key)
-            self.send_status_update("OpenAI API Key updated successfully")
+            try:
+                # Try different ways to set API key
+                if hasattr(chat_module, 'chat_openai') and chat_module.chat_openai:
+                    chat_module.chat_openai.set_api_key(api_key)
+                elif hasattr(chat_module, 'chat_window') and chat_module.chat_window:
+                    if hasattr(chat_module.chat_window, 'chat_openai'):
+                        chat_module.chat_window.chat_openai.set_api_key(api_key)
+                
+                self.send_status_update("OpenAI API Key updated successfully")
+            except Exception as e:
+                print(f"WebSocket Bridge: Error setting API key: {e}")
+                self.send_status_update("Error setting API key")
+
+    def handle_get_waypoints(self):
+        """Get waypoints from MAVProxy waypoint module"""
+        try:
+            waypoints = []
+            waypoint_count = 0
+            total_distance = 0.0
+            
+            print("WebSocket Bridge: Getting waypoints...")
+            
+            # Try to access waypoint module
+            wp_module = None
+            for module_tuple in self.mpstate.modules:
+                if isinstance(module_tuple, tuple) and len(module_tuple) >= 1:
+                    module_instance = module_tuple[0]
+                    if hasattr(module_instance, 'name') and module_instance.name == 'wp':
+                        wp_module = module_instance
+                        break
+            
+            if wp_module and hasattr(wp_module, 'wploader') and wp_module.wploader:
+                wploader = wp_module.wploader
+                waypoint_count = wploader.count()
+                
+                print(f"WebSocket Bridge: Found {waypoint_count} waypoints in wploader")
+                
+                for i in range(waypoint_count):
+                    wp = wploader.wp(i)
+                    if wp:
+                        # Convert coordinates based on frame
+                        if wp.frame == 0:  # Global frame
+                            lat = wp.x * 1e-7
+                            lon = wp.y * 1e-7
+                        else:  # Local frame or already in degrees
+                            lat = wp.x
+                            lon = wp.y
+                        
+                        waypoint_data = {
+                            "index": i,
+                            "lat": lat,
+                            "lon": lon,
+                            "alt": wp.z,
+                            "command": wp.command,
+                            "frame": wp.frame,
+                            "param1": wp.param1,
+                            "param2": wp.param2,
+                            "param3": wp.param3,
+                            "param4": wp.param4
+                        }
+                        waypoints.append(waypoint_data)
+                        
+                        # Calculate distance between consecutive waypoints
+                        if i > 0 and lat != 0 and lon != 0:
+                            prev_wp = waypoints[i-1]
+                            if prev_wp['lat'] != 0 and prev_wp['lon'] != 0:
+                                import math
+                                # Simple distance calculation
+                                dlat = lat - prev_wp['lat']
+                                dlon = lon - prev_wp['lon']
+                                distance = math.sqrt(dlat*dlat + dlon*dlon) * 111320  # Rough conversion to meters
+                                total_distance += distance
+            
+            # Also try to get current mission waypoints from vehicle if connected
+            mission_current = self.mpstate.master().messages.get('MISSION_CURRENT', None) if self.mpstate.master() else None
+            current_wp_index = mission_current.seq if mission_current else 0
+            
+            waypoint_data = {
+                "waypoints": waypoints,
+                "count": waypoint_count,
+                "total_distance": total_distance,
+                "current_waypoint": current_wp_index,
+                "estimated_time": total_distance / 15.0 if total_distance > 0 else 0  # Assuming 15 m/s average speed
+            }
+            
+            print(f"WebSocket Bridge: Sending {waypoint_count} waypoints to client")
+            self.send_message_to_client('waypoints_data', waypoint_data)
+            
+        except Exception as e:
+            print(f"WebSocket Bridge: Error getting waypoints: {e}")
+            import traceback
+            traceback.print_exc()
+            
+            # Send empty waypoint data
+            self.send_message_to_client('waypoints_data', {
+                "waypoints": [],
+                "count": 0,
+                "total_distance": 0,
+                "current_waypoint": 0,
+                "estimated_time": 0
+            })
 
     def handle_get_vehicle_state(self):
         try:
-            # Get various vehicle state information
             vehicle_data = {}
             
             # Armed status and mode from HEARTBEAT
@@ -261,30 +348,24 @@ class WebSocketBridgeModule(mp_module.MPModule):
             # Position and speed from GLOBAL_POSITION_INT
             gpi = self.mpstate.master().messages.get('GLOBAL_POSITION_INT', None)
             if gpi:
-                vehicle_data['altitude'] = gpi.relative_alt * 1e-3  # Convert to meters
-                vehicle_data['air_speed'] = (gpi.vx**2 + gpi.vy**2 + gpi.vz**2)**0.5 * 1e-2  # Convert to m/s
+                vehicle_data['altitude'] = gpi.relative_alt * 1e-3
+                vehicle_data['air_speed'] = (gpi.vx**2 + gpi.vy**2 + gpi.vz**2)**0.5 * 1e-2
                 vehicle_data['ground_speed'] = (gpi.vx**2 + gpi.vy**2)**0.5 * 1e-2
-                vehicle_data['yaw'] = gpi.hdg * 1e-2  # Convert to degrees
+                vehicle_data['yaw'] = gpi.hdg * 1e-2
+                vehicle_data['lat'] = gpi.lat * 1e-7
+                vehicle_data['lon'] = gpi.lon * 1e-7
 
             # GPS information
             gps_raw = self.mpstate.master().messages.get('GPS_RAW_INT', None)
             if gps_raw:
                 vehicle_data['gps_satellites'] = gps_raw.satellites_visible
-                vehicle_data['hdop'] = gps_raw.eph / 100.0  # Convert to meters
+                vehicle_data['hdop'] = gps_raw.eph / 100.0
 
             # Battery information
             battery = self.mpstate.master().messages.get('SYS_STATUS', None)
             if battery:
                 vehicle_data['battery_percentage'] = battery.battery_remaining
-                vehicle_data['telemetry'] = 80  # Placeholder - calculate based on signal strength
-
-            # ESC telemetry (if available)
-            esc_telem = self.mpstate.master().messages.get('ESC_TELEMETRY_1_TO_4', None)
-            if esc_telem:
-                vehicle_data['esc_temp'] = esc_telem.temperature[0] if len(esc_telem.temperature) > 0 else 0
-                vehicle_data['esc_voltage'] = esc_telem.voltage[0] / 100.0 if len(esc_telem.voltage) > 0 else 0
-                vehicle_data['esc_current'] = esc_telem.current[0] / 100.0 if len(esc_telem.current) > 0 else 0
-                vehicle_data['esc_humidity'] = 30  # Placeholder
+                vehicle_data['telemetry'] = 80  # Placeholder
 
             # Mission/Waypoint information
             mission_current = self.mpstate.master().messages.get('MISSION_CURRENT', None)
@@ -301,7 +382,6 @@ class WebSocketBridgeModule(mp_module.MPModule):
         """Handle instant commands like arm/disarm"""
         try:
             if command == 'arm':
-                # MAV_CMD_COMPONENT_ARM_DISARM = 400
                 self.mpstate.master().mav.command_long_send(
                     self.mpstate.settings.target_system, 
                     self.mpstate.settings.target_component,
@@ -310,7 +390,6 @@ class WebSocketBridgeModule(mp_module.MPModule):
                 self.send_status_update("ARM command sent")
                 
             elif command == 'disarm':
-                # MAV_CMD_COMPONENT_ARM_DISARM = 400, Force disarm
                 self.mpstate.master().mav.command_long_send(
                     self.mpstate.settings.target_system, 
                     self.mpstate.settings.target_component,
@@ -328,9 +407,6 @@ class WebSocketBridgeModule(mp_module.MPModule):
             mode_number = mode_data.get('number')
             
             if mode_number is not None:
-                # MAV_CMD_DO_SET_MODE = 176
-                # param1 = 1 (MAV_MODE_FLAG_CUSTOM_MODE_ENABLED)
-                # param2 = mode number
                 self.mpstate.master().mav.command_long_send(
                     self.mpstate.settings.target_system,
                     self.mpstate.settings.target_component,
@@ -360,21 +436,17 @@ class WebSocketBridgeModule(mp_module.MPModule):
         try:
             print(f"WebSocket Bridge: Searching in {len(self.mpstate.modules)} modules...")
             
-            # modules are tuples (module_instance, module_file)
             for i, module_item in enumerate(self.mpstate.modules):
                 if isinstance(module_item, tuple) and len(module_item) >= 2:
                     module_instance = module_item[0]
                     module_file = module_item[1]
                     
-                    # Debug each module
                     module_name = getattr(module_instance, 'name', 'no_name')
                     module_type = type(module_instance).__name__
                     print(f"WebSocket Bridge: Module {i}: name='{module_name}', type='{module_type}'")
                     
-                    # Check if this is chat module
                     if module_name == 'chat' or 'chat' in module_type.lower():
                         print(f"WebSocket Bridge: Found chat module at index {i}: {type(module_instance)}")
-                        print(f"WebSocket Bridge: Chat module has attributes: {dir(module_instance)}")
                         return module_instance
                         
         except Exception as e:
