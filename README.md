@@ -17,7 +17,7 @@ Proyek ini menghubungkan MAVProxy sebagai ground control station (GCS) dengan we
 ### Install Module tambahan
 ```
 pip install --upgrade pip setuptools wheel
-pip install mavproxy wxPython pyttsx3 openai
+pip install mavproxy wxPython pyttsx3 openai gtts playsound
 ```
 Kalau kurang jelas bisa tanya ke atmin nopal wkwkwkwk
 
