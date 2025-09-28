@@ -22,6 +22,10 @@ class SevaWebInterface {
         this.speechSynth = window.speechSynthesis;
         this.currentUtterance = null;
         
+        // Vehicle management
+        this.availableVehicles = [];
+        this.currentVehicle = null;
+        
         // Vehicle state
         this.vehicleState = {
             armed: false,
@@ -45,6 +49,9 @@ class SevaWebInterface {
         
         // Update dashboard every 2 seconds
         setInterval(() => this.requestVehicleState(), 2000);
+        
+        // Request vehicles list after connection
+        setTimeout(() => this.requestVehicles(), 2000);
     }
     
     initializeUIElements() {
@@ -73,6 +80,12 @@ class SevaWebInterface {
         this.batteryShort = document.getElementById('batteryShort');
         this.altitudeShort = document.getElementById('altitudeShort');
         this.speedShort = document.getElementById('speedShort');
+        
+        // Vehicle switcher elements
+        this.vehicleSwitcherBtn = document.getElementById('vehicleSwitcherBtn');
+        this.vehicleDropdown = document.getElementById('vehicleDropdown');
+        this.vehicleList = document.getElementById('vehicleList');
+        this.currentVehicleName = document.getElementById('currentVehicleName');
         
         // Mission displays
         this.waypointCount = document.getElementById('waypointCount');
@@ -168,6 +181,19 @@ class SevaWebInterface {
             }
         });
         
+        // Vehicle switcher event listeners
+        this.vehicleSwitcherBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.toggleVehicleDropdown();
+        });
+        
+        // Close dropdown when clicking outside
+        document.addEventListener('click', (e) => {
+            if (!this.vehicleSwitcherBtn.contains(e.target) && !this.vehicleDropdown.contains(e.target)) {
+                this.closeVehicleDropdown();
+            }
+        });
+        
         console.log('Event listeners initialized');
     }
 
@@ -241,6 +267,12 @@ class SevaWebInterface {
                     break;
                 case 'waypoints_data':
                     this.updateWaypoints(message.payload);
+                    break;
+                case 'vehicles_list':
+                    this.updateVehiclesList(message.payload);
+                    break;
+                case 'debug_info':
+                    this.displayDebugInfo(message.payload);
                     break;
                 default:
                     console.log('Unknown message type:', message.type);
@@ -721,6 +753,158 @@ class SevaWebInterface {
         if (this.socket && this.socket.readyState === WebSocket.OPEN) {
             this.socket.send(JSON.stringify({ action, payload }));
         }
+    }
+
+    // Vehicle switching methods
+    requestVehicles() {
+        if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+            this.socket.send(JSON.stringify({ action: 'get_vehicles' }));
+            console.log('Requested vehicles list from MAVProxy');
+        }
+    }
+
+    debugConnection() {
+        if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+            this.socket.send(JSON.stringify({ action: 'debug_connection' }));
+            console.log('Requested debug connection info from MAVProxy');
+            this.updateStatus('Requesting debug info...');
+        } else {
+            this.updateStatus('Not connected to MAVProxy - cannot debug');
+        }
+    }
+
+    displayDebugInfo(debugInfo) {
+        console.log('Debug connection info:', debugInfo);
+        
+        // Display debug info in status bar
+        let debugText = 'Debug Info: ';
+        if (debugInfo.master_exists) {
+            debugText += `Master: ${debugInfo.master_type}, `;
+            debugText += `Modules: ${debugInfo.modules_count}, `;
+            if (debugInfo.heartbeat_exists) {
+                debugText += `Vehicle Type: ${debugInfo.heartbeat_type}, `;
+                debugText += `Mode: ${debugInfo.heartbeat_custom_mode}`;
+            } else {
+                debugText += 'No Heartbeat';
+            }
+        } else {
+            debugText += 'No Master Connection';
+        }
+        
+        this.updateStatus(debugText);
+        
+        // Also log detailed info to console
+        console.log('=== MAVProxy Connection Debug ===');
+        for (const [key, value] of Object.entries(debugInfo)) {
+            console.log(`${key}: ${JSON.stringify(value)}`);
+        }
+        console.log('================================');
+    }
+
+    updateVehiclesList(data) {
+        console.log('Updating vehicles list:', data);
+        
+        this.availableVehicles = data.vehicles || [];
+        
+        if (this.availableVehicles.length === 0) {
+            this.currentVehicleName.textContent = 'No Vehicles';
+            this.vehicleList.innerHTML = '<div class="vehicle-item loading">No vehicles detected</div>';
+            return;
+        }
+        
+        // Update vehicle list in dropdown
+        this.vehicleList.innerHTML = '';
+        
+        this.availableVehicles.forEach((vehicle, index) => {
+            const vehicleItem = document.createElement('div');
+            vehicleItem.className = 'vehicle-item';
+            vehicleItem.dataset.vehicleId = vehicle.id;
+            
+            const statusClass = vehicle.status === 'connected' ? 'connected' : 'disconnected';
+            const statusIcon = vehicle.status === 'connected' ? '🟢' : '🔴';
+            
+            vehicleItem.innerHTML = `
+                <span class="vehicle-icon">${vehicle.icon}</span>
+                <span class="vehicle-name">${vehicle.name}</span>
+                <span class="vehicle-status ${statusClass}">${statusIcon}</span>
+            `;
+            
+            vehicleItem.addEventListener('click', () => {
+                this.switchVehicle(vehicle);
+                this.closeVehicleDropdown();
+            });
+            
+            this.vehicleList.appendChild(vehicleItem);
+        });
+        
+        // Set current vehicle (first one by default)
+        if (!this.currentVehicle && this.availableVehicles.length > 0) {
+            this.setCurrentVehicle(this.availableVehicles[0]);
+        }
+        
+        console.log(`Updated vehicles list: ${this.availableVehicles.length} vehicles`);
+    }
+
+    setCurrentVehicle(vehicle) {
+        this.currentVehicle = vehicle;
+        
+        const statusIcon = vehicle.status === 'connected' ? '🟢' : '🔴';
+        this.currentVehicleName.textContent = `${vehicle.icon} ${vehicle.name}`;
+        
+        // Update selected state in dropdown
+        this.vehicleList.querySelectorAll('.vehicle-item').forEach(item => {
+            item.classList.remove('selected');
+            if (parseInt(item.dataset.vehicleId) === vehicle.id) {
+                item.classList.add('selected');
+            }
+        });
+        
+        console.log(`Current vehicle set to: ${vehicle.name}`);
+    }
+
+    switchVehicle(vehicle) {
+        if (!vehicle) return;
+        
+        console.log(`Switching to vehicle: ${vehicle.name}`);
+        
+        if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+            this.socket.send(JSON.stringify({ 
+                action: 'switch_vehicle', 
+                payload: vehicle 
+            }));
+        }
+        
+        this.setCurrentVehicle(vehicle);
+        this.addSystemMessage(`Switched to ${vehicle.name}`);
+        
+        // Request updated vehicle state and waypoints
+        setTimeout(() => {
+            this.requestVehicleState();
+            this.requestWaypoints();
+        }, 500);
+    }
+
+    toggleVehicleDropdown() {
+        const isOpen = this.vehicleDropdown.classList.contains('show');
+        
+        if (isOpen) {
+            this.closeVehicleDropdown();
+        } else {
+            this.openVehicleDropdown();
+        }
+    }
+
+    openVehicleDropdown() {
+        this.vehicleDropdown.classList.add('show');
+        this.vehicleSwitcherBtn.classList.add('open');
+        
+        // Request fresh vehicles list when opening
+        this.requestVehicles();
+    }
+
+    closeVehicleDropdown() {
+        this.vehicleDropdown.classList.remove('show');
+        this.vehicleSwitcherBtn.classList.remove('open');
     }
 }
 

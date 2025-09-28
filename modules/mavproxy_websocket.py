@@ -29,11 +29,20 @@ class WebSocketBridgeModule(mp_module.MPModule):
 
     async def main_server_loop(self):
         self.server_loop = asyncio.get_running_loop()
-        allowed_origins = ["http://127.0.0.1:5500", "http://localhost:5500"]
+        allowed_origins = [
+            "http://127.0.0.1:5500", 
+            "http://localhost:5500",
+            "http://127.0.0.1:5501", 
+            "http://localhost:5501",
+            "http://127.0.0.1:3000",
+            "http://localhost:3000",
+            "http://127.0.0.1:8080",
+            "http://localhost:8080"
+        ]
         
-        async with websockets.serve(self.handler, "localhost", 8765, origins=allowed_origins):
+        async with websockets.serve(self.handler, "localhost", 8765, origins=None):
             print("WebSocket Bridge: Enhanced server started at ws://localhost:8765")
-            print(f"WebSocket Bridge: Accepting connections from: {allowed_origins}")
+            print("WebSocket Bridge: Accepting connections from any origin (development mode)")
             await asyncio.Future()
 
     async def handler(self, websocket):
@@ -74,6 +83,16 @@ class WebSocketBridgeModule(mp_module.MPModule):
                     elif action == 'instant_mode_change':
                         mode_data = data.get('payload')
                         Thread(target=self.handle_instant_mode_change, args=(mode_data,)).start()
+
+                    elif action == 'get_vehicles':
+                        Thread(target=self.handle_get_vehicles).start()
+
+                    elif action == 'switch_vehicle':
+                        vehicle_data = data.get('payload')
+                        Thread(target=self.handle_switch_vehicle, args=(vehicle_data,)).start()
+
+                    elif action == 'debug_connection':
+                        Thread(target=self.handle_debug_connection).start()
                         
                 except json.JSONDecodeError:
                     print(f"WebSocket Bridge: Received invalid JSON: {message}")
@@ -114,7 +133,7 @@ class WebSocketBridgeModule(mp_module.MPModule):
                 import wave
                 
                 p = pyaudio.PyAudio()
-                stream = p.open(format=pyaudio.paInt16, channels=1, rate=22050, input=True, frames_per_buffer=512)
+                stream = p.open(format=pyaudio.paInt16, channels=1, rate=44100, input=True, frames_per_buffer=1024)
                 
                 frames = []
                 import time
@@ -137,7 +156,7 @@ class WebSocketBridgeModule(mp_module.MPModule):
                     wf = wave.open("recording_web.wav", "wb")
                     wf.setnchannels(1)
                     wf.setsampwidth(pyaudio.PyAudio().get_sample_size(pyaudio.paInt16))
-                    wf.setframerate(22050)
+                    wf.setframerate(44100)
                     wf.writeframes(b''.join(frames))
                     wf.close()
                     
@@ -416,6 +435,326 @@ class WebSocketBridgeModule(mp_module.MPModule):
                 
         except Exception as e:
             print(f"WebSocket Bridge: Error changing mode: {e}")
+
+    def handle_get_vehicles(self):
+        """Get available vehicles from MAVProxy"""
+        try:
+            vehicles = []
+            print("WebSocket Bridge: Getting available vehicles...")
+            
+            # Method 1: Check current master (most reliable)
+            if self.mpstate.master():
+                print("WebSocket Bridge: Checking current master...")
+                vehicle_info = self.get_vehicle_info(self.mpstate.master(), 0)
+                if vehicle_info:
+                    vehicles.append(vehicle_info)
+                    print(f"WebSocket Bridge: Found vehicle from master: {vehicle_info['name']}")
+            
+            # Method 2: Check all masters if multiple exist
+            if hasattr(self.mpstate, 'mav_master'):
+                try:
+                    masters = self.mpstate.mav_master()
+                    if isinstance(masters, list):
+                        print(f"WebSocket Bridge: Found {len(masters)} masters")
+                        for i, master in enumerate(masters):
+                            if master and master != self.mpstate.master():  # Avoid duplicate
+                                vehicle_info = self.get_vehicle_info(master, i)
+                                if vehicle_info:
+                                    vehicles.append(vehicle_info)
+                                    print(f"WebSocket Bridge: Found vehicle from master {i}: {vehicle_info['name']}")
+                    elif masters and masters != self.mpstate.master():  # Single master different from current
+                        vehicle_info = self.get_vehicle_info(masters, 0)
+                        if vehicle_info:
+                            vehicles.append(vehicle_info)
+                            print(f"WebSocket Bridge: Found vehicle from single master: {vehicle_info['name']}")
+                except Exception as e:
+                    print(f"WebSocket Bridge: Error checking masters: {e}")
+            
+            # Method 3: Check modules for additional vehicles
+            print("WebSocket Bridge: Checking modules...")
+            for module_tuple in self.mpstate.modules:
+                if isinstance(module_tuple, tuple) and len(module_tuple) >= 1:
+                    module_instance = module_tuple[0]
+                    module_name = getattr(module_instance, 'name', '')
+                    
+                    # Check for antenna tracker module
+                    if module_name == 'antenna':
+                        vehicle_info = {
+                            "id": len(vehicles),
+                            "name": "Antenna Tracker",
+                            "type": "antenna",
+                            "system_id": getattr(module_instance, 'target_system', 0),
+                            "component_id": getattr(module_instance, 'target_component', 0),
+                            "icon": "📡",
+                            "status": "connected" if hasattr(module_instance, 'link') and module_instance.link else "disconnected"
+                        }
+                        vehicles.append(vehicle_info)
+                        print(f"WebSocket Bridge: Found antenna tracker module")
+                    
+                    # Check for other vehicle types
+                    elif module_name in ['plane', 'copter', 'rover', 'sub']:
+                        vehicle_info = {
+                            "id": len(vehicles),
+                            "name": module_name.title(),
+                            "type": module_name,
+                            "system_id": getattr(module_instance, 'target_system', 0),
+                            "component_id": getattr(module_instance, 'target_component', 0),
+                            "icon": self.get_vehicle_icon(module_name),
+                            "status": "connected" if hasattr(module_instance, 'link') and module_instance.link else "disconnected"
+                        }
+                        vehicles.append(vehicle_info)
+                        print(f"WebSocket Bridge: Found {module_name} module")
+            
+            # Method 4: If still no vehicles, create a generic one from current connection
+            if not vehicles and self.mpstate.master():
+                print("WebSocket Bridge: Creating generic vehicle from current connection...")
+                vehicle_info = {
+                    "id": 0,
+                    "name": "Connected Vehicle",
+                    "type": "generic",
+                    "system_id": getattr(self.mpstate.master(), 'target_system', 1),
+                    "component_id": getattr(self.mpstate.master(), 'target_component', 1),
+                    "icon": "🚁",
+                    "status": "connected"
+                }
+                vehicles.append(vehicle_info)
+                print("WebSocket Bridge: Created generic vehicle")
+            
+            # Send vehicles list to client
+            self.send_message_to_client('vehicles_list', {
+                "vehicles": vehicles,
+                "count": len(vehicles),
+                "current_vehicle": 0  # Default to first vehicle
+            })
+            
+            print(f"WebSocket Bridge: Found {len(vehicles)} vehicles total")
+            
+        except Exception as e:
+            print(f"WebSocket Bridge: Error getting vehicles: {e}")
+            import traceback
+            traceback.print_exc()
+            
+            # Send empty vehicles list
+            self.send_message_to_client('vehicles_list', {
+                "vehicles": [],
+                "count": 0,
+                "current_vehicle": 0
+            })
+
+    def get_vehicle_info(self, master, index):
+        """Get vehicle information from a master connection"""
+        try:
+            if not master:
+                print("WebSocket Bridge: Master is None")
+                return None
+                
+            print(f"WebSocket Bridge: Getting vehicle info for master {index}")
+            
+            # Get vehicle type from HEARTBEAT
+            heartbeat = master.messages.get('HEARTBEAT', None)
+            vehicle_type = "Unknown"
+            if heartbeat:
+                vehicle_type = self.get_vehicle_type_string(heartbeat.type)
+                print(f"WebSocket Bridge: Vehicle type from heartbeat: {vehicle_type}")
+            else:
+                print("WebSocket Bridge: No heartbeat message found")
+            
+            # Get system and component IDs
+            system_id = getattr(master, 'target_system', 0)
+            component_id = getattr(master, 'target_component', 0)
+            print(f"WebSocket Bridge: System ID: {system_id}, Component ID: {component_id}")
+            
+            # Determine vehicle name and icon
+            vehicle_name = f"{vehicle_type} {index + 1}" if index > 0 else vehicle_type
+            icon = self.get_vehicle_icon_by_type(heartbeat.type if heartbeat else 0)
+            
+            # Check connection status
+            status = "connected"
+            if hasattr(master, 'link') and master.link:
+                status = "connected" if master.link.connected else "disconnected"
+            elif hasattr(master, 'connected'):
+                status = "connected" if master.connected else "disconnected"
+            
+            print(f"WebSocket Bridge: Vehicle status: {status}")
+            
+            vehicle_info = {
+                "id": index,
+                "name": vehicle_name,
+                "type": vehicle_type.lower(),
+                "system_id": system_id,
+                "component_id": component_id,
+                "icon": icon,
+                "status": status,
+                "master_index": index
+            }
+            
+            print(f"WebSocket Bridge: Created vehicle info: {vehicle_info}")
+            return vehicle_info
+            
+        except Exception as e:
+            print(f"WebSocket Bridge: Error getting vehicle info: {e}")
+            import traceback
+            traceback.print_exc()
+            return None
+
+    def get_vehicle_type_string(self, vehicle_type):
+        """Convert MAVLink vehicle type to string"""
+        vehicle_types = {
+            0: "Generic",
+            1: "Fixed Wing",
+            2: "Quadrotor", 
+            3: "Coaxial Helicopter",
+            4: "Normal Helicopter",
+            10: "Ground Rover",
+            11: "Surface Boat",
+            12: "Submarine",
+            13: "Hexarotor",
+            14: "Octorotor",
+            15: "Tricopter",
+            16: "Flapping Wing",
+            17: "Kite",
+            18: "Onboard Companion Controller",
+            19: "Two-rotor VTOL",
+            20: "Quad-rotor VTOL",
+            21: "Tilt-rotor VTOL",
+            22: "Classic VTOL",
+            23: "VTOL Duo Tilt-rotor",
+            24: "VTOL Quad Tilt-rotor",
+            25: "VTOL Tilt-wing",
+            26: "VTOL Reserved",
+            27: "Gimbal",
+            28: "ADS-B Transponder",
+            29: "Parafoil",
+            30: "Dodecarotor",
+            31: "Camera",
+            32: "Steerable Parachute"
+        }
+        return vehicle_types.get(vehicle_type, f"Type_{vehicle_type}")
+
+    def get_vehicle_icon_by_type(self, vehicle_type):
+        """Get icon for vehicle type"""
+        icon_map = {
+            0: "🚁",  # Generic
+            1: "✈️",  # Fixed Wing
+            2: "🚁",  # Quadrotor
+            3: "🚁",  # Helicopter
+            4: "🚁",  # Helicopter
+            10: "🚗", # Ground Rover
+            11: "🚤", # Surface Boat
+            12: "🚢", # Submarine
+            13: "🚁", # Hexarotor
+            14: "🚁", # Octorotor
+            15: "🚁", # Tricopter
+            16: "🦋", # Flapping Wing
+            17: "🪁", # Kite
+            18: "📱", # Companion
+            19: "🚁", # VTOL
+            20: "🚁", # VTOL
+            21: "🚁", # VTOL
+            22: "🚁", # VTOL
+            23: "🚁", # VTOL
+            24: "🚁", # VTOL
+            25: "🚁", # VTOL
+            26: "🚁", # VTOL
+            27: "📷", # Gimbal
+            28: "📡", # ADS-B
+            29: "🪂", # Parafoil
+            30: "🚁", # Dodecarotor
+            31: "📷", # Camera
+            32: "🪂"  # Parachute
+        }
+        return icon_map.get(vehicle_type, "🚁")
+
+    def get_vehicle_icon(self, vehicle_type):
+        """Get icon for vehicle type string"""
+        icon_map = {
+            "plane": "✈️",
+            "copter": "🚁", 
+            "rover": "🚗",
+            "sub": "🚢",
+            "antenna": "📡",
+            "generic": "🚁"
+        }
+        return icon_map.get(vehicle_type.lower(), "🚁")
+
+    def handle_switch_vehicle(self, vehicle_data):
+        """Handle vehicle switching"""
+        try:
+            vehicle_id = vehicle_data.get('id', 0)
+            vehicle_name = vehicle_data.get('name', 'Unknown')
+            
+            print(f"WebSocket Bridge: Switching to vehicle {vehicle_id}: {vehicle_name}")
+            
+            # Update target system/component in MAVProxy settings
+            if hasattr(self.mpstate, 'settings'):
+                self.mpstate.settings.target_system = vehicle_data.get('system_id', 1)
+                self.mpstate.settings.target_component = vehicle_data.get('component_id', 1)
+            
+            # Send confirmation
+            self.send_status_update(f"Switched to {vehicle_name}")
+            
+            # Request updated vehicle state
+            Thread(target=self.handle_get_vehicle_state).start()
+            
+        except Exception as e:
+            print(f"WebSocket Bridge: Error switching vehicle: {e}")
+            self.send_status_update("Error switching vehicle")
+
+    def handle_debug_connection(self):
+        """Debug connection status and send detailed info"""
+        try:
+            debug_info = {
+                "mpstate_exists": hasattr(self, 'mpstate'),
+                "master_exists": self.mpstate.master() is not None,
+                "master_type": type(self.mpstate.master()).__name__ if self.mpstate.master() else None,
+                "modules_count": len(self.mpstate.modules) if hasattr(self.mpstate, 'modules') else 0,
+                "has_mav_master": hasattr(self.mpstate, 'mav_master'),
+            }
+            
+            if self.mpstate.master():
+                master = self.mpstate.master()
+                debug_info.update({
+                    "master_target_system": getattr(master, 'target_system', 'N/A'),
+                    "master_target_component": getattr(master, 'target_component', 'N/A'),
+                    "master_has_link": hasattr(master, 'link'),
+                    "master_link_connected": master.link.connected if hasattr(master, 'link') and master.link else False,
+                    "master_has_messages": hasattr(master, 'messages'),
+                    "heartbeat_exists": 'HEARTBEAT' in master.messages if hasattr(master, 'messages') else False,
+                })
+                
+                if hasattr(master, 'messages') and 'HEARTBEAT' in master.messages:
+                    heartbeat = master.messages['HEARTBEAT']
+                    debug_info.update({
+                        "heartbeat_type": heartbeat.type,
+                        "heartbeat_autopilot": heartbeat.autopilot,
+                        "heartbeat_base_mode": heartbeat.base_mode,
+                        "heartbeat_custom_mode": heartbeat.custom_mode,
+                    })
+            
+            # Check modules
+            module_info = []
+            if hasattr(self.mpstate, 'modules'):
+                for i, module_tuple in enumerate(self.mpstate.modules):
+                    if isinstance(module_tuple, tuple) and len(module_tuple) >= 1:
+                        module_instance = module_tuple[0]
+                        module_name = getattr(module_instance, 'name', f'Module_{i}')
+                        module_info.append({
+                            "index": i,
+                            "name": module_name,
+                            "type": type(module_instance).__name__
+                        })
+            debug_info["modules"] = module_info
+            
+            print("WebSocket Bridge: Debug connection info:")
+            for key, value in debug_info.items():
+                print(f"  {key}: {value}")
+            
+            self.send_message_to_client('debug_info', debug_info)
+            
+        except Exception as e:
+            print(f"WebSocket Bridge: Error in debug connection: {e}")
+            import traceback
+            traceback.print_exc()
 
     def send_message_to_client(self, msg_type, payload):
         if WEBSOCKET_CLIENT and self.server_loop and self.server_loop.is_running():

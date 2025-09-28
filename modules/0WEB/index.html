@@ -21,10 +21,22 @@
             </div>
         </div>
         <div class="header-right">
+            <div class="vehicle-switcher">
+                <button class="vehicle-btn" id="vehicleSwitcherBtn">
+                    <span id="currentVehicleName">Select Vehicle</span>
+                    <span class="dropdown-arrow">▼</span>
+                </button>
+                <div class="vehicle-dropdown" id="vehicleDropdown">
+                    <div class="vehicle-list" id="vehicleList">
+                        <div class="vehicle-item loading">Loading vehicles...</div>
+                    </div>
+                </div>
+            </div>
             <span>Main Dashboard</span>
             <button class="menu-button" onclick="showApiKeyModal()">⚙️</button>
         </div>
         <button class="control-btn mission-btn" onclick="sevaInterface.requestWaypoints()">Show Mission</button>
+        <button class="control-btn debug-btn" onclick="sevaInterface.debugConnection()" style="margin-left: 10px; background: #ff6b6b;">Debug</button>
 
     </header>
 
@@ -73,6 +85,7 @@
                 <div class="voice-control">
                     <button class="voice-button" id="recordButton">🎙️</button>
                     <div class="voice-label">Command Voice</div>
+                    <button class="control-btn reset-voice-btn" id="resetVoiceButton" style="display: none; margin-top: 5px; font-size: 12px;">Reset Voice</button>
                 </div>
             </div>
         </div>
