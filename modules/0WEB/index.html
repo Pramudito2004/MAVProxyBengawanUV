@@ -70,7 +70,7 @@
                 <div class="mode-buttons">
                     <button class="mode-btn active" data-mode="auto">Auto</button>
                     <button class="mode-btn" data-mode="qloiter">QLoiter</button>
-                    <button class="mode-btn" data-mode="qhover">QHover</button>
+                    <button class="mode-btn" data-mode="qland">Qland</button>
                     <button class="mode-btn" data-mode="manual">Manual</button>
                     <button class="mode-btn" data-mode="qstabilize">QStabilize</button>
                     <button class="mode-btn" data-mode="fbwa">FBWA</button>
@@ -126,7 +126,7 @@
             </div>
 
             <div class="drone-info-container">
-                <h3>Drone Information</h3>
+                <h3>Vehicle Information</h3>
                 <div class="drone-info-layout">
                     <div class="drone-left-section">
                         <div class="drone-info-group">
@@ -137,22 +137,22 @@
                         <div class="drone-row-grid">
                             <div class="drone-info-group">
                                 <span class="drone-info-label">Altitude</span>
-                                <span class="drone-info-value" id="currentAltitude">94 m</span>
+                                <span class="drone-info-value" id="currentAltitude">0 m</span>
                             </div>
                             <div class="drone-info-group">
                                 <span class="drone-info-label">Yaw</span>
-                                <span class="drone-info-value" id="currentYaw">30 m/s</span>
+                                <span class="drone-info-value" id="currentYaw">0 m/s</span>
                             </div>
                         </div>
                         
                         <div class="drone-row-grid">
                             <div class="drone-info-group">
                                 <span class="drone-info-label">Air Speed</span>
-                                <span class="drone-info-value" id="airSpeed">30 m/s</span>
+                                <span class="drone-info-value" id="airSpeed">0 m/s</span>
                             </div>
                             <div class="drone-info-group">
                                 <span class="drone-info-label">Ground Speed</span>
-                                <span class="drone-info-value" id="groundSpeed">94 m</span>
+                                <span class="drone-info-value" id="groundSpeed">0 m</span>
                             </div>
                         </div>
                     </div>
@@ -183,6 +183,7 @@
         <div class="right-panel">
             <div class="chat-header">
                 <h2>Chat with Seva</h2>
+                <button class="skip-button" id="skipButton" title="Skip/Stop AI Speech" style="display: none;">⏹️ Skip</button>
             </div>
 
             <div class="chat-messages" id="chatMessages">

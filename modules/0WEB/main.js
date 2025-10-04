@@ -15,12 +15,16 @@ class SevaWebInterface {
         this.waypointMarkers = [];
         this.isMapInitializedToVehicle = false;
         
+        // Default center coordinates (Yogyakarta area, Indonesia)
+        this.defaultCenter = [-7.5905029284456145, 110.86565834980838];
+        
         // UI Elements
         this.initializeUIElements();
         
         // Speech synthesis for TTS
         this.speechSynth = window.speechSynthesis;
         this.currentUtterance = null;
+        this.isSpeaking = false;
         
         // Vehicle management
         this.availableVehicles = [];
@@ -63,6 +67,7 @@ class SevaWebInterface {
         this.statusBar = document.getElementById('statusBar');
         this.connectionStatus = document.getElementById('connectionStatus');
         this.armButton = document.getElementById('armButton');
+        this.skipButton = document.getElementById('skipButton');
         
         // Telemetry displays
         this.currentMode = document.getElementById('currentMode');
@@ -96,22 +101,22 @@ class SevaWebInterface {
     }
     
     initializeMap() {
-        // Initialize Leaflet map
-        this.map = L.map('map').setView([-2.5489, 118.0149], 6);
+        // Initialize Leaflet map centered on specified coordinates
+        this.map = L.map('map').setView(this.defaultCenter, 15);
 
         L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
             maxZoom: 19,
             attribution: '&copy; <a href="http://www.openstreetmap.org/copyright">OpenStreetMap</a>'
         }).addTo(this.map);
         
-        // Create drone marker
+        // Create drone marker at specified coordinates
         const droneIcon = L.divIcon({
             className: 'drone-icon',
             html: '<div style="background: #10b981; color: white; border-radius: 50%; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; font-size: 18px; border: 2px solid white; box-shadow: 0 2px 8px rgba(0,0,0,0.3);">🛩️</div>',
             iconSize: [30, 30]
         });
 
-        this.droneMarker = L.marker([-7.5563, 110.8318], { 
+        this.droneMarker = L.marker(this.defaultCenter, { 
             icon: droneIcon,
             rotationAngle: 0
         }).addTo(this.map);
@@ -160,6 +165,9 @@ class SevaWebInterface {
 
         // Arm/Disarm button
         this.armButton.addEventListener('click', () => this.toggleArmDisarm());
+        
+        // Skip button
+        this.skipButton.addEventListener('click', () => this.skipSpeech());
 
         // Mode buttons
         document.querySelectorAll('.mode-btn').forEach(btn => {
@@ -178,6 +186,8 @@ class SevaWebInterface {
         window.addEventListener('beforeunload', () => {
             if (this.currentUtterance) {
                 this.speechSynth.cancel();
+                this.isSpeaking = false;
+                this.hideSkipButton();
             }
         });
         
@@ -211,6 +221,10 @@ class SevaWebInterface {
                 console.log('WebSocket connected to MAVProxy');
                 this.updateConnectionStatus(true);
                 this.addSystemMessage('Connected to MAVProxy - Seva AI ready');
+                
+                // Center map on default coordinates when connected
+                this.map.setView(this.defaultCenter, 15);
+                console.log('Map centered on default coordinates on connection');
                 
                 // Request initial data
                 setTimeout(() => {
@@ -458,11 +472,17 @@ class SevaWebInterface {
             popupContent += `Mode: ${this.getModeString(data.mode || 0)}`;
             this.droneMarker.bindPopup(popupContent);
             
-            // Auto-center map on first GPS fix
+            // Auto-center map on first GPS fix or use default center
             if (!this.isMapInitializedToVehicle) {
-                this.map.setView(newLatLng, 15);
+                // If we have valid GPS coordinates, use them; otherwise use default center
+                if (data.lat !== 0 && data.lon !== 0 && Math.abs(data.lat) > 0.0001 && Math.abs(data.lon) > 0.0001) {
+                    this.map.setView(newLatLng, 15);
+                    console.log('Map centered on vehicle GPS position');
+                } else {
+                    this.map.setView(this.defaultCenter, 15);
+                    console.log('Map centered on default coordinates (no valid GPS)');
+                }
                 this.isMapInitializedToVehicle = true;
-                console.log('Map centered on vehicle position');
             }
         }
     }
@@ -551,16 +571,76 @@ class SevaWebInterface {
         if (!this.speechSynth || !text.trim()) return;
 
         const utterance = new SpeechSynthesisUtterance(text);
-        utterance.lang = 'en-US';
+        utterance.lang = 'id-ID'; // Indonesian language
         utterance.rate = 0.9;
-        utterance.pitch = 1;
+        utterance.pitch = 1.2; // Higher pitch for female voice
         utterance.volume = 0.8;
+
+        // Try to find an Indonesian female voice
+        const voices = this.speechSynth.getVoices();
+        const indonesianFemaleVoice = voices.find(voice => 
+            voice.lang.startsWith('id') && 
+            (voice.name.toLowerCase().includes('female') || 
+             voice.name.toLowerCase().includes('woman') ||
+             voice.name.toLowerCase().includes('zira') ||
+             voice.name.toLowerCase().includes('hazel') ||
+             voice.name.toLowerCase().includes('susan'))
+        );
+        
+        if (indonesianFemaleVoice) {
+            utterance.voice = indonesianFemaleVoice;
+        } else {
+            // Fallback: try to find any Indonesian voice
+            const indonesianVoice = voices.find(voice => voice.lang.startsWith('id'));
+            if (indonesianVoice) {
+                utterance.voice = indonesianVoice;
+            }
+        }
+
+        // Track speech state
+        this.isSpeaking = true;
+        this.currentUtterance = utterance;
+        this.showSkipButton();
+
+        // Handle speech events
+        utterance.onstart = () => {
+            this.isSpeaking = true;
+            this.showSkipButton();
+        };
+
+        utterance.onend = () => {
+            this.isSpeaking = false;
+            this.hideSkipButton();
+        };
+
+        utterance.onerror = () => {
+            this.isSpeaking = false;
+            this.hideSkipButton();
+        };
 
         this.speechSynth.speak(utterance);
     }
 
     scrollToBottom() {
         this.chatMessages.scrollTop = this.chatMessages.scrollHeight;
+    }
+
+    showSkipButton() {
+        this.skipButton.style.display = 'flex';
+    }
+
+    hideSkipButton() {
+        this.skipButton.style.display = 'none';
+    }
+
+    skipSpeech() {
+        if (this.speechSynth && this.isSpeaking) {
+            this.speechSynth.cancel();
+            this.isSpeaking = false;
+            this.currentUtterance = null;
+            this.hideSkipButton();
+            this.updateStatus('Speech skipped');
+        }
     }
 
     startRecording() {
@@ -599,6 +679,11 @@ class SevaWebInterface {
             return;
         }
 
+        // Stop any current speech when sending new command
+        if (this.isSpeaking) {
+            this.skipSpeech();
+        }
+
         this.addUserMessage(text);
         this.textInput.value = '';
         this.isAIResponding = true;
@@ -615,7 +700,7 @@ class SevaWebInterface {
         
         // Mode commands
         const modeCommands = { 
-            'auto': 10, 'qloiter': 19, 'qhover': 18, 'manual': 0, 
+            'auto': 10, 'qloiter': 19, 'qland': 20, 'manual': 0, 
             'qstabilize': 17, 'fbwa': 5, 'guided': 15, 'rtl': 11 
         };
 
@@ -690,7 +775,7 @@ class SevaWebInterface {
 
     setFlightMode(mode) {
         const modeNumbers = { 
-            'manual': 0, 'auto': 10, 'qloiter': 19, 'qhover': 18, 
+            'manual': 0, 'auto': 10, 'qloiter': 19, 'qland': 20, 
             'qstabilize': 17, 'fbwa': 5 
         };
         const modeNumber = modeNumbers[mode.toLowerCase()];

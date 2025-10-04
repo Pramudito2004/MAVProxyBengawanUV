@@ -683,11 +683,38 @@ body {
     padding: 20px;
     text-align: center;
     border-bottom: 1px solid #e5e7eb;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
 }
 
 .chat-header h2 {
     color: #1f2937;
     font-size: 1.3rem;
+    margin: 0;
+}
+
+.skip-button {
+    background: #ef4444;
+    color: white;
+    border: none;
+    padding: 8px 16px;
+    border-radius: 6px;
+    font-size: 0.9rem;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.skip-button:hover {
+    background: #dc2626;
+    transform: translateY(-1px);
+}
+
+.skip-button:active {
+    transform: translateY(0);
 }
 
 .chat-messages {

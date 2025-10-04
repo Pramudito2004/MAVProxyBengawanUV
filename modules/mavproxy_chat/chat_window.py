@@ -46,6 +46,32 @@ class TTSManager:
         self.engine = pyttsx3.init()
         rate = self.engine.getProperty('rate')
         self.engine.setProperty('rate', rate + 50)  # Increase speed
+        
+        # Try to set Indonesian female voice
+        voices = self.engine.getProperty('voices')
+        if voices:
+            # Look for Indonesian female voice
+            indonesian_female_voice = None
+            for voice in voices:
+                if 'id' in voice.id.lower() or 'indonesia' in voice.name.lower():
+                    if any(keyword in voice.name.lower() for keyword in ['female', 'woman', 'zira', 'hazel', 'susan']):
+                        indonesian_female_voice = voice
+                        break
+            
+            # If no Indonesian female voice found, try any Indonesian voice
+            if not indonesian_female_voice:
+                for voice in voices:
+                    if 'id' in voice.id.lower() or 'indonesia' in voice.name.lower():
+                        indonesian_female_voice = voice
+                        break
+            
+            if indonesian_female_voice:
+                self.engine.setProperty('voice', indonesian_female_voice.id)
+                logging.info(f"TTS: Using Indonesian voice - {indonesian_female_voice.name}")
+            
+            # Set higher pitch for female voice
+            self.engine.setProperty('rate', rate + 50)
+            # Note: pyttsx3 doesn't have direct pitch control, but we can adjust rate slightly
 
     def _setup_speaker_thread(self):
         """Initialize and start the TTS processing thread"""

@@ -10,8 +10,107 @@ from threading import Thread
 import websockets
 from MAVProxy.modules.lib import mp_module
 from pymavlink import mavutil
+from typing import List
 
 WEBSOCKET_CLIENT = None
+
+class CommandKeywords:
+    """Command keywords for instant command detection"""
+    def __init__(self):
+        self.arm = ["arm", "arming", "hidupkan", "nyalakan"]
+        self.disarm = ["disarm", "matikan", "emergency stop"]
+        self.takeoff = ["take off", "takeoff", "launch"]
+        self.land = ["mendarat", "daratkan", "quadplane land", "qland", "land"]
+
+class WebSocketCommandInterceptor:
+    """Handles instant command interception and execution for WebSocket bridge"""
+    
+    def __init__(self, mpstate, status_callback):
+        self.mpstate = mpstate
+        self.status_callback = status_callback
+        self.keywords = CommandKeywords()
+    
+    def process_command(self, text: str) -> bool:
+        """
+        Process command and return True if intercepted (no AI processing needed)
+        """
+        text_lower = text.lower()
+        
+        # Priority 1: Emergency disarm
+        if self._contains_keywords(text_lower, self.keywords.disarm):
+            return self._execute_disarm_command(text)
+        
+        # Priority 2: Arm command
+        if self._contains_keywords(text_lower, self.keywords.arm):
+            return self._execute_arm_command(text)
+        
+        # Priority 3: Landing command
+        if self._contains_keywords(text_lower, self.keywords.land):
+            return self._execute_land_command(text)
+        
+        # Priority 4: Takeoff (set GUIDED mode, continue to AI)
+        if self._contains_keywords(text_lower, self.keywords.takeoff):
+            self._prepare_for_takeoff()
+            return False  # Continue to AI for altitude processing
+        
+        return False  # No command intercepted
+    
+    def _contains_keywords(self, text: str, keywords: List[str]) -> bool:
+        """Check if text contains any of the specified keywords"""
+        return any(keyword in text for keyword in keywords)
+    
+    def _execute_disarm_command(self, original_text: str) -> bool:
+        """Execute emergency disarm command"""
+        self.status_callback("🚨 EMERGENCY DISARM EXECUTING...")
+        
+        # MAV_CMD_COMPONENT_ARM_DISARM = 400, force disarm
+        self.mpstate.master().mav.command_long_send(
+            self.mpstate.settings.target_system,
+            self.mpstate.settings.target_component,
+            400, 0, 0, 21196, 0, 0, 0, 0, 0
+        )
+        
+        print(f"Emergency disarm executed for: {original_text}")
+        return True
+    
+    def _execute_arm_command(self, original_text: str) -> bool:
+        """Execute arm command"""
+        self.status_callback("⚡ ARMING VEHICLE...")
+        
+        # MAV_CMD_COMPONENT_ARM_DISARM = 400, arm
+        self.mpstate.master().mav.command_long_send(
+            self.mpstate.settings.target_system,
+            self.mpstate.settings.target_component,
+            400, 0, 1, 0, 0, 0, 0, 0, 0
+        )
+        
+        print(f"Arm command executed for: {original_text}")
+        return True
+    
+    def _execute_land_command(self, original_text: str) -> bool:
+        """Execute landing command - change mode to QLAND"""
+        self.status_callback("LANDING VEHICLE...")
+        
+        # Set QLAND mode (mode 20)
+        self.mpstate.master().mav.command_long_send(
+            self.mpstate.settings.target_system,
+            self.mpstate.settings.target_component,
+            176, 0, 1, 20, 0, 0, 0, 0, 0
+        )
+        
+        print(f"Land command executed for: {original_text}")
+        return True
+    
+    def _prepare_for_takeoff(self):
+        """Prepare for takeoff by setting GUIDED mode"""
+        self.status_callback("🚁 Preparing for takeoff...")
+        
+        # Set GUIDED mode
+        self.mpstate.master().mav.command_long_send(
+            self.mpstate.settings.target_system,
+            self.mpstate.settings.target_component,
+            176, 0, 1, 4, 0, 0, 0, 0, 0
+        )
 
 class WebSocketBridgeModule(mp_module.MPModule):
     def __init__(self, mpstate):
@@ -20,6 +119,9 @@ class WebSocketBridgeModule(mp_module.MPModule):
         self.server_loop = None
         self.server_thread = Thread(target=self.start_server, daemon=True)
         self.server_thread.start()
+        
+        # Create our own command interceptor for instant commands
+        self.command_interceptor = WebSocketCommandInterceptor(mpstate, self.send_status_update)
 
     def start_server(self):
         try:
@@ -216,7 +318,18 @@ class WebSocketBridgeModule(mp_module.MPModule):
             print("WebSocket Bridge: Empty text received")
             return
 
-        print("WebSocket Bridge: Chat module found, checking for chat_window...")
+        print("WebSocket Bridge: Chat module found, checking for instant commands...")
+        
+        # First, check for instant commands using our own CommandInterceptor
+        print("WebSocket Bridge: Checking for instant commands...")
+        if self.command_interceptor.process_command(text):
+            print("WebSocket Bridge: Instant command executed")
+            # Send a status message with completion keyword to reset the web client's isAIResponding state
+            self.send_status_update("Command executed instantly - completed")
+            return
+        
+        # If no instant command was executed, proceed to AI processing
+        print("WebSocket Bridge: No instant command, proceeding to AI...")
         
         # Try to access OpenAI through chat_window
         openai_handler = None
