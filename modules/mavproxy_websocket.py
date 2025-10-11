@@ -17,7 +17,7 @@ WEBSOCKET_CLIENT = None
 class CommandKeywords:
     """Command keywords for instant command detection"""
     def __init__(self):
-        self.arm = ["arm", "arming", "hidupkan", "nyalakan"]
+        self.arm = ["arm", "arming", "hidupkan"]
         self.disarm = ["disarm", "matikan", "emergency stop"]
         self.takeoff = ["take off", "takeoff", "launch"]
         self.land = ["mendarat", "daratkan", "quadplane land", "qland", "land"]
@@ -122,6 +122,9 @@ class WebSocketBridgeModule(mp_module.MPModule):
         
         # Create our own command interceptor for instant commands
         self.command_interceptor = WebSocketCommandInterceptor(mpstate, self.send_status_update)
+        
+        # Cache OpenAI handler to maintain conversation history
+        self.cached_openai_handler = None
 
     def start_server(self):
         try:
@@ -331,7 +334,7 @@ class WebSocketBridgeModule(mp_module.MPModule):
         # If no instant command was executed, proceed to AI processing
         print("WebSocket Bridge: No instant command, proceeding to AI...")
         
-        # Try to access OpenAI through chat_window
+        # Try to access OpenAI handler (use cached version to maintain conversation history)
         openai_handler = None
         
         # Method 1: Check if chat_window exists
@@ -340,9 +343,14 @@ class WebSocketBridgeModule(mp_module.MPModule):
                 openai_handler = chat_module.chat_window.chat_openai
                 print("WebSocket Bridge: Using chat_window.chat_openai")
         
-        # Method 2: Try to create OpenAI handler directly
+        # Method 2: Use cached handler to maintain conversation history
+        if not openai_handler and self.cached_openai_handler:
+            openai_handler = self.cached_openai_handler
+            print("WebSocket Bridge: Using cached OpenAI handler")
+        
+        # Method 3: Create new OpenAI handler only if none exists (and cache it)
         if not openai_handler:
-            print("WebSocket Bridge: Attempting to create OpenAI handler directly...")
+            print("WebSocket Bridge: Creating new OpenAI handler...")
             try:
                 from MAVProxy.modules.mavproxy_chat import chat_openai
                 openai_handler = chat_openai.chat_openai(
@@ -351,7 +359,9 @@ class WebSocketBridgeModule(mp_module.MPModule):
                     self.send_reply_update, 
                     chat_module.wait_for_command_ack
                 )
-                print("WebSocket Bridge: Created OpenAI handler directly")
+                # Cache the handler for future use to maintain conversation history
+                self.cached_openai_handler = openai_handler
+                print("WebSocket Bridge: Created and cached new OpenAI handler")
             except Exception as e:
                 print(f"WebSocket Bridge: Failed to create OpenAI handler: {e}")
         
@@ -372,6 +382,10 @@ class WebSocketBridgeModule(mp_module.MPModule):
                 elif hasattr(chat_module, 'chat_window') and chat_module.chat_window:
                     if hasattr(chat_module.chat_window, 'chat_openai'):
                         chat_module.chat_window.chat_openai.set_api_key(api_key)
+                
+                # Also update cached handler if it exists
+                if self.cached_openai_handler:
+                    self.cached_openai_handler.set_api_key(api_key)
                 
                 self.send_status_update("OpenAI API Key updated successfully")
             except Exception as e:
@@ -477,6 +491,18 @@ class WebSocketBridgeModule(mp_module.MPModule):
                 vehicle_data['armed'] = self.mpstate.master().motors_armed() > 0
                 vehicle_data['mode'] = heartbeat.custom_mode
 
+            # Attitude data (pitch, roll, yaw) from ATTITUDE message
+            attitude = self.mpstate.master().messages.get('ATTITUDE', None)
+            if attitude:
+                import math
+                vehicle_data['pitch'] = math.degrees(attitude.pitch)  # Convert radians to degrees
+                vehicle_data['roll'] = math.degrees(attitude.roll)    # Convert radians to degrees
+                vehicle_data['yaw_rate'] = math.degrees(attitude.yaw) # Yaw in degrees
+            else:
+                # Default values if no attitude data
+                vehicle_data['pitch'] = 0
+                vehicle_data['roll'] = 0
+
             # Position and speed from GLOBAL_POSITION_INT
             gpi = self.mpstate.master().messages.get('GLOBAL_POSITION_INT', None)
             if gpi:
@@ -492,12 +518,37 @@ class WebSocketBridgeModule(mp_module.MPModule):
             if gps_raw:
                 vehicle_data['gps_satellites'] = gps_raw.satellites_visible
                 vehicle_data['hdop'] = gps_raw.eph / 100.0
+            else:
+                # Default values when GPS not available
+                vehicle_data['gps_satellites'] = 0
+                vehicle_data['hdop'] = 99.9
 
-            # Battery information
+            # Battery and telemetry information
             battery = self.mpstate.master().messages.get('SYS_STATUS', None)
             if battery:
                 vehicle_data['battery_percentage'] = battery.battery_remaining
-                vehicle_data['telemetry'] = 80  # Placeholder
+            else:
+                vehicle_data['battery_percentage'] = 0
+            
+            # Calculate telemetry signal strength based on time since last message
+            try:
+                import time
+                current_time = time.time()
+                if hasattr(self.mpstate.master(), 'last_heartbeat') and self.mpstate.master().last_heartbeat:
+                    time_since_heartbeat = current_time - self.mpstate.master().last_heartbeat
+                    if time_since_heartbeat < 1.0:
+                        vehicle_data['telemetry'] = 100
+                    elif time_since_heartbeat < 2.0:
+                        vehicle_data['telemetry'] = 80
+                    elif time_since_heartbeat < 5.0:
+                        vehicle_data['telemetry'] = 50
+                    else:
+                        vehicle_data['telemetry'] = 20
+                else:
+                    # Fallback: use link quality if available
+                    vehicle_data['telemetry'] = 80
+            except:
+                vehicle_data['telemetry'] = 80
 
             # Mission/Waypoint information
             mission_current = self.mpstate.master().messages.get('MISSION_CURRENT', None)

@@ -129,7 +129,7 @@ class CommandInterceptor:
         self.mpstate = mpstate
         self.status_callback = status_callback
         self.keywords = CommandKeywords(
-            arm=["arm", "arming", "hidupkan", "nyalakan"],
+            arm=["arm", "arming", "hidupkan"],
             disarm=["disarm", "matikan", "emergency stop"],
             takeoff=["take off", "takeoff", "launch"]
         )

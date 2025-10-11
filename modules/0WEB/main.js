@@ -51,8 +51,8 @@ class SevaWebInterface {
         this.initializeEventListeners();
         this.connectWebSocket();
         
-        // Update dashboard every 2 seconds
-        setInterval(() => this.requestVehicleState(), 2000);
+        // Update dashboard at 10Hz (every 100ms) for smooth HUD
+        setInterval(() => this.requestVehicleState(), 100);
         
         // Request vehicles list after connection
         setTimeout(() => this.requestVehicles(), 2000);
@@ -79,6 +79,19 @@ class SevaWebInterface {
         this.hdopValue = document.getElementById('hdopValue');
         this.telemetrySignal = document.getElementById('telemetrySignal');
         this.gcsGpsStatus = document.getElementById('gcsGpsStatus');
+        
+        // Attitude indicator elements
+        this.attitudeHorizon = document.querySelector('.attitude-horizon');
+        this.attitudeDisplay = document.querySelector('.attitude-display');
+        this.horizonLine = document.querySelector('.horizon-line');
+        this.pitchValue = document.getElementById('pitchValue');
+        this.rollValue = document.getElementById('rollValue');
+        
+        // HUD indicator elements
+        this.airspeedDisplay = document.getElementById('airspeedDisplay');
+        this.altitudeDisplay = document.getElementById('altitudeDisplay');
+        this.headingDisplay = document.getElementById('headingDisplay');
+        this.compassRose = document.getElementById('compassRose');
         
         // Status panel short displays
         this.gpsStatusShort = document.getElementById('gpsStatusShort');
@@ -403,6 +416,9 @@ class SevaWebInterface {
     updateDashboardFromVehicleState(data) {
         Object.assign(this.vehicleState, data);
         
+        // Debug logging for GPS/Telemetry data (uncomment to debug)
+        console.log('GPS Sats:', data.gps_satellites, 'HDOP:', data.hdop, 'Telemetry:', data.telemetry);
+        
         // Update ARM/DISARM button
         if (data.armed !== undefined) {
             this.armButton.textContent = data.armed ? 'DISARM' : 'ARM';
@@ -414,6 +430,24 @@ class SevaWebInterface {
             const modeString = this.getModeString(data.mode);
             if (this.currentMode) this.currentMode.textContent = modeString;
             this.updateModeButtons(modeString.toLowerCase());
+        }
+
+        // Update attitude indicator (HUD) with pitch and roll
+        if (data.pitch !== undefined && data.roll !== undefined) {
+            this.updateAttitudeIndicator(data.pitch, data.roll);
+        }
+        
+        // Update HUD indicators with real data
+        if (data.air_speed !== undefined && this.airspeedDisplay) {
+            this.airspeedDisplay.textContent = `${data.air_speed.toFixed(1)} m/s`;
+        }
+        
+        if (data.altitude !== undefined && this.altitudeDisplay) {
+            this.altitudeDisplay.textContent = `${data.altitude.toFixed(1)} m`;
+        }
+        
+        if (data.yaw !== undefined) {
+            this.updateHeadingIndicator(data.yaw);
         }
 
         // Update detailed telemetry
@@ -432,15 +466,34 @@ class SevaWebInterface {
             this.currentYaw.textContent = `${data.yaw.toFixed(1)}°`;
         }
         if (data.gps_satellites !== undefined) {
-            if (this.gpsStatus) this.gpsStatus.textContent = `${data.gps_satellites}`;
-            if (this.gpsStatusShort) this.gpsStatusShort.textContent = `${data.gps_satellites} SAT`;
+            // Update GPS satellite count display
+            if (this.gpsStatus) {
+                const satCount = data.gps_satellites || 0;
+                this.gpsStatus.textContent = `${satCount} Sat`;
+                
+                // Color code based on satellite count
+                if (satCount >= 8) {
+                    this.gpsStatus.style.color = '#10b981'; // Green - Excellent
+                } else if (satCount >= 6) {
+                    this.gpsStatus.style.color = '#fbbf24'; // Yellow - Good
+                } else if (satCount >= 4) {
+                    this.gpsStatus.style.color = '#f97316'; // Orange - Fair
+                } else {
+                    this.gpsStatus.style.color = '#ef4444'; // Red - Poor/No Fix
+                }
+            }
+            
+            if (this.gpsStatusShort) {
+                this.gpsStatusShort.textContent = `${data.gps_satellites || 0} SAT`;
+            }
             
             // Update GPS status indicator
             if (this.gcsGpsStatus) {
-                if (data.gps_satellites >= 6) {
+                const satCount = data.gps_satellites || 0;
+                if (satCount >= 6) {
                     this.gcsGpsStatus.textContent = '3D Fix';
                     this.gcsGpsStatus.className = 'telemetry-value gcs-gps-status fix-3d';
-                } else if (data.gps_satellites >= 4) {
+                } else if (satCount >= 4) {
                     this.gcsGpsStatus.textContent = '2D Fix';
                     this.gcsGpsStatus.className = 'telemetry-value gcs-gps-status fix-2d';
                 } else {
@@ -449,11 +502,35 @@ class SevaWebInterface {
                 }
             }
         }
+        
         if (data.hdop !== undefined && this.hdopValue) {
-            this.hdopValue.textContent = data.hdop.toFixed(1);
+            const hdopVal = data.hdop || 99.9;
+            this.hdopValue.textContent = hdopVal.toFixed(1);
+            
+            // Color code HDOP (lower is better)
+            if (hdopVal <= 1.0) {
+                this.hdopValue.style.color = '#10b981'; // Green - Excellent
+            } else if (hdopVal <= 2.0) {
+                this.hdopValue.style.color = '#fbbf24'; // Yellow - Good
+            } else if (hdopVal <= 5.0) {
+                this.hdopValue.style.color = '#f97316'; // Orange - Fair
+            } else {
+                this.hdopValue.style.color = '#ef4444'; // Red - Poor
+            }
         }
+        
         if (data.telemetry !== undefined && this.telemetrySignal) {
-            this.telemetrySignal.textContent = `${data.telemetry}%`;
+            const telemetryVal = data.telemetry || 0;
+            this.telemetrySignal.textContent = `${telemetryVal}%`;
+            
+            // Color code telemetry signal strength
+            if (telemetryVal >= 70) {
+                this.telemetrySignal.style.color = '#10b981'; // Green - Strong
+            } else if (telemetryVal >= 40) {
+                this.telemetrySignal.style.color = '#fbbf24'; // Yellow - Fair
+            } else {
+                this.telemetrySignal.style.color = '#ef4444'; // Red - Weak
+            }
         }
         if (data.battery_percentage !== undefined && this.batteryShort) {
             this.batteryShort.textContent = `${data.battery_percentage}%`;
@@ -990,6 +1067,62 @@ class SevaWebInterface {
     closeVehicleDropdown() {
         this.vehicleDropdown.classList.remove('show');
         this.vehicleSwitcherBtn.classList.remove('open');
+    }
+
+    updateAttitudeIndicator(pitch, roll) {
+        /**
+         * Update the attitude indicator (HUD) based on pitch and roll values
+         * This works like Mission Planner's HUD:
+         * - Roll rotates the horizon (sky/ground)
+         * - Pitch moves the horizon up/down
+         * - The viewport (black border box) stays FIXED
+         */
+        if (!this.attitudeHorizon) return;
+        
+        // Clamp pitch to reasonable values (-90 to +90 degrees)
+        pitch = Math.max(-90, Math.min(90, pitch));
+        
+        // Clamp roll to reasonable values (-180 to +180 degrees)  
+        roll = Math.max(-180, Math.min(180, roll));
+        
+        // Calculate pitch offset (pixels per degree - adjust this for sensitivity)
+        // Positive pitch = nose up = horizon moves down (more sky visible)
+        const pitchPixelsPerDegree = 3; // Adjust this value for more/less sensitivity
+        const pitchOffset = -pitch * pitchPixelsPerDegree;
+        
+        // Apply transform to the HORIZON only (not the entire viewport)
+        // This rotates and translates the sky/ground background
+        this.attitudeHorizon.style.transform = `rotate(${roll}deg) translateY(${pitchOffset}px)`;
+        
+        // Update numeric displays
+        if (this.pitchValue) {
+            this.pitchValue.textContent = `${pitch.toFixed(1)}°`;
+        }
+        if (this.rollValue) {
+            this.rollValue.textContent = `${roll.toFixed(1)}°`;
+        }
+        
+        // Debug logging (optional - comment out in production)
+        // console.log(`HUD Update - Pitch: ${pitch.toFixed(1)}°, Roll: ${roll.toFixed(1)}°`);
+    }
+
+    updateHeadingIndicator(heading) {
+        /**
+         * Update the compass rose to show current heading
+         * Heading is in degrees (0-360)
+         */
+        if (!this.compassRose || !this.headingDisplay) return;
+        
+        // Ensure heading is 0-360
+        heading = ((heading % 360) + 360) % 360;
+        
+        // Rotate the compass rose (counter-clockwise to show correct heading)
+        // Negative because compass rotates opposite to aircraft
+        this.compassRose.style.transform = `rotate(${-heading}deg)`;
+        
+        // Update numeric heading display
+        const headingStr = Math.round(heading).toString().padStart(3, '0');
+        this.headingDisplay.textContent = `${headingStr}°`;
     }
 }
 

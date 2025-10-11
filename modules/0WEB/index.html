@@ -55,12 +55,65 @@
         <div class="left-panel">
             <div class="attitude-indicator">
                 <div class="attitude-display">
-                    <div class="horizon-line"></div>
-                    <div class="pitch-scale">
-                        <div class="pitch-line">10</div>
-                        <div class="pitch-line">0</div>
-                        <div class="pitch-line">-10</div>
-                        <div class="pitch-line">-20</div>
+                    <!-- Moving horizon wrapper - this is what rotates/moves -->
+                    <div class="attitude-horizon">
+                        <div class="horizon-line"></div>
+                        <div class="pitch-scale">
+                            <div class="pitch-line">10</div>
+                            <div class="pitch-line">0</div>
+                            <div class="pitch-line">-10</div>
+                            <div class="pitch-line">-20</div>
+                        </div>
+                    </div>
+                    
+                    <!-- Airspeed Scale (Left Side) -->
+                    <div class="airspeed-scale left-scale">
+                        <div class="airspeed-line">+10</div>
+                        <div class="airspeed-line">+5</div>
+                        <div class="airspeed-current" id="airspeedDisplay">0 m/s</div>
+                        <div class="airspeed-line">-5</div>
+                        <div class="airspeed-line">-10</div>
+                    </div>
+                    
+                    <!-- Altitude Scale (Right Side) -->
+                    <div class="altitude-scale right-scale">
+                        <div class="altitude-line">+10</div>
+                        <div class="altitude-line">+5</div>
+                        <div class="altitude-current" id="altitudeDisplay">0 m</div>
+                        <div class="altitude-line">-5</div>
+                        <div class="altitude-line">-10</div>
+                    </div>
+                    
+                    <!-- Fixed aircraft reference lines (red) -->
+                    <div class="fixed-line left"></div>
+                    <div class="fixed-line right"></div>
+                </div>
+                
+                <!-- Numeric displays for pitch and roll -->
+                <div class="attitude-values">
+                    <div class="attitude-value-item">
+                        <span class="attitude-label">Pitch:</span>
+                        <span class="attitude-number" id="pitchValue">0.0°</span>
+                    </div>
+                    <div class="attitude-value-item">
+                        <span class="attitude-label">Roll:</span>
+                        <span class="attitude-number" id="rollValue">0.0°</span>
+                    </div>
+                </div>
+                
+                <!-- Heading/Compass Indicator -->
+                <div class="heading-indicator">
+                    <div class="compass-rose" id="compassRose">
+                        <div class="compass-markers">
+                            <div class="compass-marker" style="transform: rotate(0deg);">N</div>
+                            <div class="compass-marker" style="transform: rotate(90deg);">E</div>
+                            <div class="compass-marker" style="transform: rotate(180deg);">S</div>
+                            <div class="compass-marker" style="transform: rotate(270deg);">W</div>
+                        </div>
+                        <div class="compass-needle"></div>
+                    </div>
+                    <div class="heading-value">
+                        <span id="headingDisplay">000°</span>
                     </div>
                 </div>
             </div>
@@ -163,17 +216,17 @@
                         <div class="gps-status-row">
                             <div class="drone-info-group">
                                 <span class="drone-info-label">GPS Status</span>
-                                <span class="drone-info-value" id="gpsStatus">12 Sat</span>
+                                <span class="drone-info-value" id="gpsStatus" style="color: #ef4444;">0 Sat</span>
                             </div>
                             <div class="drone-info-group">
                                 <span class="drone-info-label">HDOP</span>
-                                <span class="drone-info-value" id="hdopValue">0.8</span>
+                                <span class="drone-info-value" id="hdopValue" style="color: #ef4444;">99.9</span>
                             </div>
                         </div>
                         
                         <div class="drone-info-group">
                             <span class="drone-info-label">Telemetry</span>
-                            <span class="drone-info-value" id="telemetrySignal">80%</span>
+                            <span class="drone-info-value" id="telemetrySignal" style="color: #fbbf24;">0%</span>
                         </div>
                     </div>
                 </div>

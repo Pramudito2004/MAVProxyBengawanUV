@@ -217,22 +217,37 @@ body {
 .attitude-indicator {
     border-radius: 15px;
     padding: 15px;
-    height: 280px;
+    height: 420px;
     position: relative;
-    overflow: hidden;
+    overflow: visible;
     box-shadow: 0 8px 25px rgba(0,0,0,0.3);
 }
 
 .attitude-display {
     position: relative;
     height: 200px;
-    background: linear-gradient(to bottom, #87ceeb 0%, #87ceeb 50%, #8b4513 50%, #228b22 100%);
     border-radius: 10px;
     display: flex;
     align-items: center;
     justify-content: center;
     border: 3px solid #333;
     overflow: hidden;
+    background: #000; /* Black background for the viewport */
+}
+
+/* The moving horizon - contains sky/ground gradient */
+.attitude-horizon {
+    position: absolute;
+    width: 400%;
+    height: 400%;
+    left: -150%;
+    top: -150%;
+    background: linear-gradient(to bottom, #87ceeb 0%, #87ceeb 50%, #6dc257 50%, #228b22 100%);
+    transform-origin: center center;
+    transition: transform 0.05s linear;
+    display: flex;
+    align-items: center;
+    justify-content: center;
 }
 
 .horizon-line {
@@ -247,11 +262,15 @@ body {
 
 .aircraft-symbol {
     position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
     font-size: 2rem;
     z-index: 10;
     color: #ff4444;
     text-shadow: 0 0 10px rgba(255,255,255,0.8);
     filter: drop-shadow(2px 2px 4px rgba(0,0,0,0.5));
+    pointer-events: none;
 }
 
 .pitch-scale {
@@ -293,6 +312,197 @@ body {
     font-size: 1.1rem;
     color: white;
     text-shadow: 1px 1px 2px rgba(0,0,0,0.5);
+}
+
+.attitude-values {
+    position: absolute;
+    bottom: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 20px;
+    z-index: 11;
+    background: rgba(0, 0, 0, 0.7);
+    padding: 8px 15px;
+    border-radius: 8px;
+    backdrop-filter: blur(5px);
+}
+
+.attitude-value-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.attitude-label {
+    font-size: 0.75rem;
+    color: #9ca3af;
+    font-weight: 500;
+}
+
+.attitude-number {
+    font-size: 0.9rem;
+    color: white;
+    font-weight: bold;
+    min-width: 50px;
+    text-align: right;
+}
+
+/* Airspeed Indicator (Left Side) */
+.airspeed-scale {
+    position: absolute;
+    left: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 60px;
+    height: 185px;
+    background: rgba(0, 0, 0, 0.3);
+    border-radius: 6px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 0;
+    z-index: 30;
+    backdrop-filter: blur(5px);
+}
+
+.airspeed-line {
+    color: #fff;
+    font-size: 12px;
+    font-weight: bold;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+.airspeed-current {
+    background: #000;
+    color: #10b981;
+    padding: 3px 6px;
+    border-radius: 4px;
+    font-size: 13px;
+    font-weight: bold;
+    border: 1px solid #10b981;
+}
+
+/* Altitude Indicator (Right Side) */
+.altitude-scale {
+    position: absolute;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 60px;
+    height: 185px;
+    background: rgba(0, 0, 0, 0.3);
+    border-radius: 6px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 0;
+    z-index: 30;
+    backdrop-filter: blur(5px);
+}
+
+.altitude-line {
+    color: #fff;
+    font-size: 12px;
+    font-weight: bold;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+.altitude-current {
+    background: #000;
+    color: #fbbf24;
+    padding: 3px 6px;
+    border-radius: 4px;
+    font-size: 13px;
+    font-weight: bold;
+    border: 1px solid #fbbf24;
+}
+
+/* Fixed Aircraft Reference Lines (Red Lines) */
+.fixed-line {
+    position: absolute;
+    top: 50%;
+    width: 35px;
+    height: 3px;
+    background: #ef4444;
+    z-index: 31;
+    box-shadow: 0 0 4px rgba(239, 68, 68, 0.6);
+}
+
+.fixed-line.left {
+    left: calc(50% - 55px);
+}
+
+.fixed-line.right {
+    left: calc(50% + 20px);
+}
+
+/* Heading/Compass Indicator */
+.heading-indicator {
+    margin-top: 15px;
+    text-align: center;
+}
+
+.compass-rose {
+    position: relative;
+    width: 100px;
+    height: 100px;
+    margin: 0 auto;
+    border: 2px solid #0ea5e9;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.3);
+    transition: transform 0.05s linear;
+}
+
+.compass-markers {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+}
+
+.compass-marker {
+    position: absolute;
+    top: 8px;
+    left: 50%;
+    transform-origin: 0 42px;
+    color: white;
+    font-weight: bold;
+    font-size: 14px;
+    text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.8);
+}
+
+.compass-needle {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 2px;
+    height: 35px;
+    background: #ef4444;
+    transform: translate(-50%, -50%);
+    box-shadow: 0 0 4px rgba(239, 68, 68, 0.6);
+}
+
+.compass-needle::before {
+    content: '';
+    position: absolute;
+    top: -5px;
+    left: -3px;
+    width: 8px;
+    height: 8px;
+    background: #ef4444;
+    border-radius: 50%;
+}
+
+.heading-value {
+    margin-top: 8px;
+    font-size: 14px;
+    font-weight: bold;
+    color: #0ea5e9;
+    text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.8);
 }
 
 /* Flight Mode Card (separate) */
