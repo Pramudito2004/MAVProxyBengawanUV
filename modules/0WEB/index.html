@@ -192,10 +192,6 @@
                                 <span class="drone-info-label">Altitude</span>
                                 <span class="drone-info-value" id="currentAltitude">0 m</span>
                             </div>
-                            <div class="drone-info-group">
-                                <span class="drone-info-label">Yaw</span>
-                                <span class="drone-info-value" id="currentYaw">0 m/s</span>
-                            </div>
                         </div>
                         
                         <div class="drone-row-grid">
@@ -235,21 +231,36 @@
 
         <div class="right-panel">
             <div class="chat-header">
-                <h2>Chat with Seva</h2>
+                <div class="chat-tabs">
+                    <button class="tab-button active" data-tab="chat">Chat with Seva</button>
+                    <button class="tab-button" data-tab="messages">Vehicle Messages</button>
+                </div>
                 <button class="skip-button" id="skipButton" title="Skip/Stop AI Speech" style="display: none;">⏹️ Skip</button>
             </div>
 
-            <div class="chat-messages" id="chatMessages">
+            <div class="tab-content active" id="chatTab">
+                <div class="chat-messages" id="chatMessages">
                 </div>
 
-            <div class="status-bar" id="statusBar">
-                Ready to receive commands...
+                <div class="status-bar" id="statusBar">
+                    Ready to receive commands...
+                </div>
+
+                <div class="chat-input-container">
+                    <div class="input-icon">👤</div>
+                    <input type="text" class="chat-input" id="textInput" placeholder="Ask everything">
+                    <button class="send-button" id="sendButton">➤</button>
+                </div>
             </div>
 
-            <div class="chat-input-container">
-                <div class="input-icon">👤</div>
-                <input type="text" class="chat-input" id="textInput" placeholder="Ask everything">
-                <button class="send-button" id="sendButton">➤</button>
+            <div class="tab-content" id="messagesTab">
+                <div class="messages-header">
+                    <span class="messages-count" id="messagesCount">0 Messages</span>
+                    <button class="clear-messages-btn" id="clearMessagesBtn">Clear</button>
+                </div>
+                <div class="vehicle-messages" id="vehicleMessages">
+                    <div class="no-messages">No messages yet. Waiting for vehicle status...</div>
+                </div>
             </div>
         </div>
     </div>
