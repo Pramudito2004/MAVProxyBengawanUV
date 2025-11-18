@@ -17,8 +17,7 @@ import logging
 from dataclasses import dataclass
 
 # Third-party imports
-from gtts import gTTS
-from playsound import playsound
+import pyttsx3
 
 # MAVProxy imports
 from MAVProxy.modules.lib.wx_loader import wx
@@ -38,10 +37,42 @@ class TTSManager:
     
     def __init__(self):
         self.speak_queue = Queue()
-        self.sentence_buffer = ""
         self.is_active = True
+        self.engine = None
         self._setup_speaker_thread()
     
+    def _initialize_engine(self):
+        """Initializes the TTS engine in its own thread."""
+        self.engine = pyttsx3.init()
+        rate = self.engine.getProperty('rate')
+        self.engine.setProperty('rate', rate + 50)  # Increase speed
+        
+        # Try to set Indonesian female voice
+        voices = self.engine.getProperty('voices')
+        if voices:
+            # Look for Indonesian female voice
+            indonesian_female_voice = None
+            for voice in voices:
+                if 'id' in voice.id.lower() or 'indonesia' in voice.name.lower():
+                    if any(keyword in voice.name.lower() for keyword in ['female', 'woman', 'zira', 'hazel', 'susan']):
+                        indonesian_female_voice = voice
+                        break
+            
+            # If no Indonesian female voice found, try any Indonesian voice
+            if not indonesian_female_voice:
+                for voice in voices:
+                    if 'id' in voice.id.lower() or 'indonesia' in voice.name.lower():
+                        indonesian_female_voice = voice
+                        break
+            
+            if indonesian_female_voice:
+                self.engine.setProperty('voice', indonesian_female_voice.id)
+                logging.info(f"TTS: Using Indonesian voice - {indonesian_female_voice.name}")
+            
+            # Set higher pitch for female voice
+            self.engine.setProperty('rate', rate + 50)
+            # Note: pyttsx3 doesn't have direct pitch control, but we can adjust rate slightly
+
     def _setup_speaker_thread(self):
         """Initialize and start the TTS processing thread"""
         speaker_thread = Thread(target=self._process_speak_queue, daemon=True)
@@ -50,6 +81,8 @@ class TTSManager:
     
     def _process_speak_queue(self):
         """Process sentences from the speak queue in background thread"""
+        self._initialize_engine()
+        logging.info("TTS Engine initialized in thread.")
         while self.is_active:
             try:
                 sentence = self.speak_queue.get(timeout=1)
@@ -59,44 +92,30 @@ class TTSManager:
                     continue
                 
                 if sentence.strip():
-                    self._speak_sentence(sentence)
+                    self.engine.say(sentence)
+                    self.engine.runAndWait()
                     
             except Exception as e:
-                logging.error(f"TTS Error: {e}")
-            finally:
-                self.speak_queue.task_done()
-    
-    def _speak_sentence(self, sentence: str):
-        """Convert text to speech and play it"""
-        try:
-            print(f"🔊 Speaking: '{sentence.strip()}'")
-            tts = gTTS(text=sentence.strip(), lang='en', slow=False)
-            speech_file = f"tts_{os.getpid()}_{hash(sentence)}.mp3"
-            tts.save(speech_file)
-            playsound(speech_file)
-        except Exception as e:
-            logging.error(f"Speech synthesis error: {e}")
-        finally:
-            if os.path.exists(speech_file):
-                os.remove(speech_file)
+                # On some systems, the queue can be empty and still raise an exception
+                pass
     
     def add_text_chunk(self, text: str):
-        """Add text chunk and process complete sentences"""
-        self.sentence_buffer += text
-        sentences = re.split(r'(?<=[.!?\n])', self.sentence_buffer)
-        
-        if len(sentences) > 1:
-            for sentence in sentences[:-1]:
-                if sentence.strip():
-                    self.speak_queue.put(sentence)
-            self.sentence_buffer = sentences[-1]
+        """
+        Add text to be spoken.
+        The text is split into sentences and queued for speaking.
+        """
+        # Split text into sentences for more natural-sounding speech flow
+        sentences = re.split(r'(?<=[.!?\n])\s*', text)
+        for sentence in sentences:
+            if sentence.strip():
+                self.speak_queue.put(sentence.strip())
     
     def flush_buffer(self):
-        """Speak any remaining text in buffer"""
-        if self.sentence_buffer.strip():
-            self.speak_queue.put(self.sentence_buffer)
-            self.sentence_buffer = ""
-        self.speak_queue.put(None)  # Sentinel
+        """
+        This method is kept for interface compatibility but is less critical
+        with the new sentence-based queuing.
+        """
+        pass
     
     def shutdown(self):
         """Shutdown the TTS manager"""
@@ -110,7 +129,7 @@ class CommandInterceptor:
         self.mpstate = mpstate
         self.status_callback = status_callback
         self.keywords = CommandKeywords(
-            arm=["arm", "arming", "hidupkan", "nyalakan"],
+            arm=["arm", "arming", "hidupkan"],
             disarm=["disarm", "matikan", "emergency stop"],
             takeoff=["take off", "takeoff", "launch"]
         )

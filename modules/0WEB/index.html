@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>MAVProxy Seva Control</title>
+    <title>Bengawan GCS</title>
     <link rel="stylesheet" href="style.css">
 
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -21,10 +21,22 @@
             </div>
         </div>
         <div class="header-right">
+            <div class="vehicle-switcher">
+                <button class="vehicle-btn" id="vehicleSwitcherBtn">
+                    <span id="currentVehicleName">Select Vehicle</span>
+                    <span class="dropdown-arrow">▼</span>
+                </button>
+                <div class="vehicle-dropdown" id="vehicleDropdown">
+                    <div class="vehicle-list" id="vehicleList">
+                        <div class="vehicle-item loading">Loading vehicles...</div>
+                    </div>
+                </div>
+            </div>
             <span>Main Dashboard</span>
             <button class="menu-button" onclick="showApiKeyModal()">⚙️</button>
         </div>
         <button class="control-btn mission-btn" onclick="sevaInterface.requestWaypoints()">Show Mission</button>
+        <button class="control-btn debug-btn" onclick="sevaInterface.debugConnection()" style="margin-left: 10px; background: #ff6b6b;">Debug</button>
 
     </header>
 
@@ -43,12 +55,65 @@
         <div class="left-panel">
             <div class="attitude-indicator">
                 <div class="attitude-display">
-                    <div class="horizon-line"></div>
-                    <div class="pitch-scale">
-                        <div class="pitch-line">10</div>
-                        <div class="pitch-line">0</div>
-                        <div class="pitch-line">-10</div>
-                        <div class="pitch-line">-20</div>
+                    <!-- Moving horizon wrapper - this is what rotates/moves -->
+                    <div class="attitude-horizon">
+                        <div class="horizon-line"></div>
+                        <div class="pitch-scale">
+                            <div class="pitch-line">10</div>
+                            <div class="pitch-line">0</div>
+                            <div class="pitch-line">-10</div>
+                            <div class="pitch-line">-20</div>
+                        </div>
+                    </div>
+                    
+                    <!-- Airspeed Scale (Left Side) -->
+                    <div class="airspeed-scale left-scale">
+                        <div class="airspeed-line">+10</div>
+                        <div class="airspeed-line">+5</div>
+                        <div class="airspeed-current" id="airspeedDisplay">0 m/s</div>
+                        <div class="airspeed-line">-5</div>
+                        <div class="airspeed-line">-10</div>
+                    </div>
+                    
+                    <!-- Altitude Scale (Right Side) -->
+                    <div class="altitude-scale right-scale">
+                        <div class="altitude-line">+10</div>
+                        <div class="altitude-line">+5</div>
+                        <div class="altitude-current" id="altitudeDisplay">0 m</div>
+                        <div class="altitude-line">-5</div>
+                        <div class="altitude-line">-10</div>
+                    </div>
+                    
+                    <!-- Fixed aircraft reference lines (red) -->
+                    <div class="fixed-line left"></div>
+                    <div class="fixed-line right"></div>
+                </div>
+                
+                <!-- Numeric displays for pitch and roll -->
+                <div class="attitude-values">
+                    <div class="attitude-value-item">
+                        <span class="attitude-label">Pitch:</span>
+                        <span class="attitude-number" id="pitchValue">0.0°</span>
+                    </div>
+                    <div class="attitude-value-item">
+                        <span class="attitude-label">Roll:</span>
+                        <span class="attitude-number" id="rollValue">0.0°</span>
+                    </div>
+                </div>
+                
+                <!-- Heading/Compass Indicator -->
+                <div class="heading-indicator">
+                    <div class="compass-rose" id="compassRose">
+                        <div class="compass-markers">
+                            <div class="compass-marker" style="transform: rotate(0deg);">N</div>
+                            <div class="compass-marker" style="transform: rotate(90deg);">E</div>
+                            <div class="compass-marker" style="transform: rotate(180deg);">S</div>
+                            <div class="compass-marker" style="transform: rotate(270deg);">W</div>
+                        </div>
+                        <div class="compass-needle"></div>
+                    </div>
+                    <div class="heading-value">
+                        <span id="headingDisplay">000°</span>
                     </div>
                 </div>
             </div>
@@ -58,7 +123,7 @@
                 <div class="mode-buttons">
                     <button class="mode-btn active" data-mode="auto">Auto</button>
                     <button class="mode-btn" data-mode="qloiter">QLoiter</button>
-                    <button class="mode-btn" data-mode="qhover">QHover</button>
+                    <button class="mode-btn" data-mode="qland">Qland</button>
                     <button class="mode-btn" data-mode="manual">Manual</button>
                     <button class="mode-btn" data-mode="qstabilize">QStabilize</button>
                     <button class="mode-btn" data-mode="fbwa">FBWA</button>
@@ -73,6 +138,7 @@
                 <div class="voice-control">
                     <button class="voice-button" id="recordButton">🎙️</button>
                     <div class="voice-label">Command Voice</div>
+                    <button class="control-btn reset-voice-btn" id="resetVoiceButton" style="display: none; margin-top: 5px; font-size: 12px;">Reset Voice</button>
                 </div>
             </div>
         </div>
@@ -80,6 +146,11 @@
         <div class="center-panel">
             <div class="map-container">
                 <div id="map"></div>
+                
+                <!-- Refresh button to center map on vehicle -->
+                <button class="map-refresh-btn" id="mapRefreshBtn" title="Center map on vehicle GPS position">
+                    <span class="refresh-icon">⭮</span>
+                </button>
                 
                 <div class="map-overlay">
                     <div class="plan-summary">
@@ -101,19 +172,19 @@
                     <div class="current-waypoint">
                         <div class="waypoint-circle">
                             <span class="waypoint-icon">🛩️</span>
-                            <span class="waypoint-number">Waypoint 2</span>
+                            <span id="currentWaypointNumber" class="waypoint-number">Waypoint 0</span>
                         </div>
                         <div class="next-waypoint">
                             <span class="next-label">Next:</span>
-                            <span class="next-name">Waypoint 3</span>
-                            <span class="next-alt">in 89 m</span>
+                            <span id="nextWaypointName" class="next-name">Waypoint 1</span>
+                            <span id="nextWaypointDistance" class="next-alt">-- m</span>
                         </div>
                     </div>
                 </div>
             </div>
 
             <div class="drone-info-container">
-                <h3>Drone Information</h3>
+                <h3>Vehicle Information</h3>
                 <div class="drone-info-layout">
                     <div class="drone-left-section">
                         <div class="drone-info-group">
@@ -124,22 +195,18 @@
                         <div class="drone-row-grid">
                             <div class="drone-info-group">
                                 <span class="drone-info-label">Altitude</span>
-                                <span class="drone-info-value" id="currentAltitude">94 m</span>
-                            </div>
-                            <div class="drone-info-group">
-                                <span class="drone-info-label">Yaw</span>
-                                <span class="drone-info-value" id="currentYaw">30 m/s</span>
+                                <span class="drone-info-value" id="currentAltitude">0 m</span>
                             </div>
                         </div>
                         
                         <div class="drone-row-grid">
                             <div class="drone-info-group">
                                 <span class="drone-info-label">Air Speed</span>
-                                <span class="drone-info-value" id="airSpeed">30 m/s</span>
+                                <span class="drone-info-value" id="airSpeed">0 m/s</span>
                             </div>
                             <div class="drone-info-group">
                                 <span class="drone-info-label">Ground Speed</span>
-                                <span class="drone-info-value" id="groundSpeed">94 m</span>
+                                <span class="drone-info-value" id="groundSpeed">0 m</span>
                             </div>
                         </div>
                     </div>
@@ -150,17 +217,17 @@
                         <div class="gps-status-row">
                             <div class="drone-info-group">
                                 <span class="drone-info-label">GPS Status</span>
-                                <span class="drone-info-value" id="gpsStatus">12 Sat</span>
+                                <span class="drone-info-value" id="gpsStatus" style="color: #ef4444;">0 Sat</span>
                             </div>
                             <div class="drone-info-group">
                                 <span class="drone-info-label">HDOP</span>
-                                <span class="drone-info-value" id="hdopValue">0.8</span>
+                                <span class="drone-info-value" id="hdopValue" style="color: #ef4444;">99.9</span>
                             </div>
                         </div>
                         
                         <div class="drone-info-group">
                             <span class="drone-info-label">Telemetry</span>
-                            <span class="drone-info-value" id="telemetrySignal">80%</span>
+                            <span class="drone-info-value" id="telemetrySignal" style="color: #fbbf24;">0%</span>
                         </div>
                     </div>
                 </div>
@@ -169,20 +236,36 @@
 
         <div class="right-panel">
             <div class="chat-header">
-                <h2>Chat with Seva</h2>
+                <div class="chat-tabs">
+                    <button class="tab-button active" data-tab="chat">Chat with Seva</button>
+                    <button class="tab-button" data-tab="messages">Vehicle Messages</button>
+                </div>
+                <button class="skip-button" id="skipButton" title="Skip/Stop AI Speech" style="display: none;">⏹️ Skip</button>
             </div>
 
-            <div class="chat-messages" id="chatMessages">
+            <div class="tab-content active" id="chatTab">
+                <div class="chat-messages" id="chatMessages">
                 </div>
 
-            <div class="status-bar" id="statusBar">
-                Ready to receive commands...
+                <div class="status-bar" id="statusBar">
+                    Ready to receive commands...
+                </div>
+
+                <div class="chat-input-container">
+                    <div class="input-icon">👤</div>
+                    <input type="text" class="chat-input" id="textInput" placeholder="Ask everything">
+                    <button class="send-button" id="sendButton">➤</button>
+                </div>
             </div>
 
-            <div class="chat-input-container">
-                <div class="input-icon">👤</div>
-                <input type="text" class="chat-input" id="textInput" placeholder="Ask everything">
-                <button class="send-button" id="sendButton">➤</button>
+            <div class="tab-content" id="messagesTab">
+                <div class="messages-header">
+                    <span class="messages-count" id="messagesCount">0 Messages</span>
+                    <button class="clear-messages-btn" id="clearMessagesBtn">Clear</button>
+                </div>
+                <div class="vehicle-messages" id="vehicleMessages">
+                    <div class="no-messages">No messages yet. Waiting for vehicle status...</div>
+                </div>
             </div>
         </div>
     </div>
