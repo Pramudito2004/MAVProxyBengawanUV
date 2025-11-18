@@ -16,6 +16,11 @@ from MAVProxy.modules.lib import mp_module
 from pymavlink import mavutil
 from typing import List
 
+# Import MAVLink constants for better code readability
+# Instead of using magic numbers like 400, 176, 22, etc.
+# We can use: mavutil.mavlink.MAV_CMD_COMPONENT_ARM_DISARM
+# See 0WEB/Documentation/MAVLINK_COMMUNICATION_GUIDE.md for details
+
 # Global variable to store the connected web client
 WEBSOCKET_CLIENT = None
 
@@ -38,6 +43,9 @@ class CommandKeywords:
         
         # Words that mean "land"
         self.land = ["mendarat", "daratkan", "quadplane land", "qland", "land"]
+        
+        # Words that mean "run mission"
+        self.mission = ["jalankan misi", "run mission", "start mission", "mulai misi"]
 
 
 # ============================================================================
@@ -66,18 +74,21 @@ class WebSocketCommandInterceptor:
         if self._contains_keywords(text_lower, self.keywords.disarm):
             return self._execute_disarm_command(text)
         
-        # Priority 2: Arm command
+        # Priority 2: Run mission command
+        if self._contains_keywords(text_lower, self.keywords.mission):
+            return self._execute_mission_command(text)
+        
+        # Priority 3: Arm command
         if self._contains_keywords(text_lower, self.keywords.arm):
             return self._execute_arm_command(text)
         
-        # Priority 3: Landing command
+        # Priority 4: Landing command
         if self._contains_keywords(text_lower, self.keywords.land):
             return self._execute_land_command(text)
         
-        # Priority 4: Takeoff preparation (still needs AI for altitude)
+        # Priority 5: Takeoff command with height extraction
         if self._contains_keywords(text_lower, self.keywords.takeoff):
-            self._prepare_for_takeoff()
-            return False  # Let AI handle the altitude part
+            return self._execute_takeoff_command(text)
         
         # No instant command found
         return False
@@ -91,11 +102,16 @@ class WebSocketCommandInterceptor:
         self.status_callback("🚨 EMERGENCY DISARM EXECUTING...")
         
         # Send MAVLink command to force disarm
-        # Command 400 = ARM/DISARM, param1=0 means disarm, param2=21196 means force
+        # MAV_CMD_COMPONENT_ARM_DISARM (400): param1=0 (disarm), param2=21196 (force)
+        # See: https://mavlink.io/en/messages/common.html#MAV_CMD_COMPONENT_ARM_DISARM
         self.mpstate.master().mav.command_long_send(
             self.mpstate.settings.target_system,
             self.mpstate.settings.target_component,
-            400, 0, 0, 21196, 0, 0, 0, 0, 0
+            mavutil.mavlink.MAV_CMD_COMPONENT_ARM_DISARM,  # Command 400
+            0,      # confirmation
+            0,      # param1: 0 = disarm
+            21196,  # param2: 21196 = FORCE (bypass safety checks)
+            0, 0, 0, 0, 0  # unused params
         )
         
         print(f"Emergency disarm executed for: {original_text}")
@@ -106,14 +122,46 @@ class WebSocketCommandInterceptor:
         self.status_callback("⚡ ARMING VEHICLE...")
         
         # Send MAVLink command to arm
-        # Command 400 = ARM/DISARM, param1=1 means arm
+        # MAV_CMD_COMPONENT_ARM_DISARM (400): param1=1 means arm
+        # See: https://mavlink.io/en/messages/common.html#MAV_CMD_COMPONENT_ARM_DISARM
         self.mpstate.master().mav.command_long_send(
             self.mpstate.settings.target_system,
             self.mpstate.settings.target_component,
-            400, 0, 1, 0, 0, 0, 0, 0, 0
+            mavutil.mavlink.MAV_CMD_COMPONENT_ARM_DISARM,  # Command 400
+            0,  # confirmation
+            1,  # param1: 1 = arm, 0 = disarm
+            0, 0, 0, 0, 0, 0, 0  # unused params
         )
         
         print(f"Arm command executed for: {original_text}")
+        return True
+    
+    def _execute_mission_command(self, original_text: str) -> bool:
+        """Run mission - arms vehicle and switches to AUTO mode"""
+        self.status_callback("🚀 STARTING MISSION...")
+        
+        # Step 1: Arm the vehicle
+        # MAV_CMD_COMPONENT_ARM_DISARM (400): param1=1 means arm
+        self.mpstate.master().mav.command_long_send(
+            self.mpstate.settings.target_system,
+            self.mpstate.settings.target_component,
+            mavutil.mavlink.MAV_CMD_COMPONENT_ARM_DISARM,  # Command 400
+            0, 1, 0, 0, 0, 0, 0, 0
+        )
+        
+        # Step 2: Switch to AUTO mode (mode 10 for ArduPlane/QuadPlane)
+        # MAV_CMD_DO_SET_MODE (176): param1=1 (base mode), param2=10 (AUTO mode)
+        # See: https://mavlink.io/en/messages/common.html#MAV_CMD_DO_SET_MODE
+        # Note: Mode numbers vary by vehicle type - consider using mode_mapping() instead
+        self.mpstate.master().mav.command_long_send(
+            self.mpstate.settings.target_system,
+            self.mpstate.settings.target_component,
+            mavutil.mavlink.MAV_CMD_DO_SET_MODE,  # Command 176
+            0, 1, 10, 0, 0, 0, 0, 0  # param1=1, param2=10 (AUTO)
+        )
+        
+        print(f"Mission command executed for: {original_text}")
+        self.status_callback("✅ Mission armed and AUTO mode activated")
         return True
     
     def _execute_land_command(self, original_text: str) -> bool:
@@ -121,26 +169,67 @@ class WebSocketCommandInterceptor:
         self.status_callback("LANDING VEHICLE...")
         
         # Send MAVLink command to change mode to QLAND (mode 20)
-        # Command 176 = DO_SET_MODE
+        # MAV_CMD_DO_SET_MODE (176): param1=1 (base mode), param2=20 (QLAND mode)
+        # See: https://mavlink.io/en/messages/common.html#MAV_CMD_DO_SET_MODE
         self.mpstate.master().mav.command_long_send(
             self.mpstate.settings.target_system,
             self.mpstate.settings.target_component,
-            176, 0, 1, 20, 0, 0, 0, 0, 0
+            mavutil.mavlink.MAV_CMD_DO_SET_MODE,  # Command 176
+            0, 1, 20, 0, 0, 0, 0, 0  # param1=1, param2=20 (QLAND)
         )
         
         print(f"Land command executed for: {original_text}")
         return True
     
-    def _prepare_for_takeoff(self):
-        """Prepare for takeoff by switching to GUIDED mode"""
-        self.status_callback("🚁 Preparing for takeoff...")
+    def _execute_takeoff_command(self, original_text: str) -> bool:
+        """Execute takeoff - switches to GUIDED mode, arms, and takes off to specified height"""
+        import re
         
-        # Set GUIDED mode (mode 4) for takeoff
+        # Extract height from text (look for numbers followed by meter/m/meters)
+        # Patterns: "1 meter", "5 meters", "10m", "2.5 meters", etc.
+        height_match = re.search(r'(\d+\.?\d*)\s*(meter|meters|metre|metres|m\b)', original_text.lower())
+        
+        if height_match:
+            height = float(height_match.group(1))
+        else:
+            # If no height specified, use default of 5 meters
+            height = 5.0
+            
+        self.status_callback(f"🚁 Taking off to {height} meters...")
+        
+        # Step 1: Switch to GUIDED mode
+        # MAV_CMD_DO_SET_MODE (176): param1=1 (base mode), param2=15 (GUIDED mode)
+        # Note: Mode numbers vary by vehicle type - consider using mode_mapping() for robustness
+        # See: https://mavlink.io/en/messages/common.html#MAV_CMD_DO_SET_MODE
         self.mpstate.master().mav.command_long_send(
             self.mpstate.settings.target_system,
             self.mpstate.settings.target_component,
-            176, 0, 1, 4, 0, 0, 0, 0, 0
+            mavutil.mavlink.MAV_CMD_DO_SET_MODE,  # Command 176
+            0, 1, 15, 0, 0, 0, 0, 0  # param1=1, param2=15 (GUIDED)
         )
+
+        # Step 2: Arm the vehicle
+        # MAV_CMD_COMPONENT_ARM_DISARM (400): param1=1 means arm
+        self.mpstate.master().mav.command_long_send(
+            self.mpstate.settings.target_system,
+            self.mpstate.settings.target_component,
+            mavutil.mavlink.MAV_CMD_COMPONENT_ARM_DISARM,  # Command 400
+            0, 1, 0, 0, 0, 0, 0, 0
+        )
+
+        # Step 3: Takeoff to specified height
+        # MAV_CMD_NAV_TAKEOFF (22): param7 = altitude in meters
+        # See: https://mavlink.io/en/messages/common.html#MAV_CMD_NAV_TAKEOFF
+        self.mpstate.master().mav.command_long_send(
+            self.mpstate.settings.target_system,
+            self.mpstate.settings.target_component,
+            mavutil.mavlink.MAV_CMD_NAV_TAKEOFF,  # Command 22
+            0, 0, 0, 0, 0, 0, 0, height  # param7 = altitude
+        )
+        
+        print(f"Takeoff command executed for: {original_text} (height: {height}m)")
+        self.status_callback(f"✅ GUIDED mode set, vehicle armed, taking off to {height}m")
+        return True
 
 
 # ============================================================================
@@ -219,7 +308,8 @@ class WebSocketBridgeModule(mp_module.MPModule):
                     elif action == 'send_text':
                         # User sent a text command
                         payload = data.get('payload')
-                        Thread(target=self.handle_text_command, args=(payload,)).start()
+                        source = data.get('source', 'text')  # Default to 'text' if not specified
+                        Thread(target=self.handle_text_command, args=(payload, source)).start()
 
                     elif action == 'set_api_key':
                         # User set their OpenAI API key
@@ -372,16 +462,16 @@ class WebSocketBridgeModule(mp_module.MPModule):
         # Send the text to web interface
         self.send_message_to_client('voice_text_ready', text.strip())
         
-        # Process as regular text command
-        self.handle_text_command(text.strip())
+        # Process as voice command (instant commands enabled)
+        self.handle_text_command(text.strip(), source='voice')
 
     # ========================================================================
     # TEXT COMMAND HANDLERS
     # ========================================================================
     
-    def handle_text_command(self, text):
+    def handle_text_command(self, text, source='text'):
         """Process a text command (from voice or typed input)"""
-        print(f"WebSocket Bridge: Processing command: {text}")
+        print(f"WebSocket Bridge: Processing command: {text} (source: {source})")
         
         chat_module = self.get_chat_module()
         if not chat_module:
@@ -393,8 +483,9 @@ class WebSocketBridgeModule(mp_module.MPModule):
             return
 
         # Check if this is an instant command (arm/disarm/land etc)
-        if self.command_interceptor.process_command(text):
-            print("WebSocket Bridge: Instant command executed")
+        # ONLY for voice commands to avoid false triggers from error messages
+        if source == 'voice' and self.command_interceptor.process_command(text):
+            print("WebSocket Bridge: Instant command executed (voice)")
             # Tell web interface that command is done
             self.send_status_update("Command executed instantly - completed")
             return
@@ -645,19 +736,23 @@ class WebSocketBridgeModule(mp_module.MPModule):
         try:
             if command == 'arm':
                 # Send ARM command
+                # MAV_CMD_COMPONENT_ARM_DISARM (400): param1=1 means arm
                 self.mpstate.master().mav.command_long_send(
                     self.mpstate.settings.target_system, 
                     self.mpstate.settings.target_component,
-                    400, 0, 1, 0, 0, 0, 0, 0, 0
+                    mavutil.mavlink.MAV_CMD_COMPONENT_ARM_DISARM,  # Command 400
+                    0, 1, 0, 0, 0, 0, 0, 0
                 )
                 self.send_status_update("ARM command sent")
                 
             elif command == 'disarm':
                 # Send FORCE DISARM command
+                # MAV_CMD_COMPONENT_ARM_DISARM (400): param1=0 (disarm), param2=21196 (force)
                 self.mpstate.master().mav.command_long_send(
                     self.mpstate.settings.target_system, 
                     self.mpstate.settings.target_component,
-                    400, 0, 0, 21196, 0, 0, 0, 0, 0
+                    mavutil.mavlink.MAV_CMD_COMPONENT_ARM_DISARM,  # Command 400
+                    0, 0, 21196, 0, 0, 0, 0, 0  # param1=0 (disarm), param2=21196 (force)
                 )
                 self.send_status_update("FORCE DISARM command sent")
                 
@@ -672,10 +767,12 @@ class WebSocketBridgeModule(mp_module.MPModule):
             
             if mode_number is not None:
                 # Send mode change command
+                # MAV_CMD_DO_SET_MODE (176): param1=1 (base mode), param2=mode_number
                 self.mpstate.master().mav.command_long_send(
                     self.mpstate.settings.target_system,
                     self.mpstate.settings.target_component,
-                    176, 0, 1, mode_number, 0, 0, 0, 0, 0
+                    mavutil.mavlink.MAV_CMD_DO_SET_MODE,  # Command 176
+                    0, 1, mode_number, 0, 0, 0, 0, 0
                 )
                 self.send_status_update(f"Mode change to {mode_name.upper()} sent")
                 

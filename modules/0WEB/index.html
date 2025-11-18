@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>MAVProxy Seva Control</title>
+    <title>Bengawan GCS</title>
     <link rel="stylesheet" href="style.css">
 
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -147,6 +147,11 @@
             <div class="map-container">
                 <div id="map"></div>
                 
+                <!-- Refresh button to center map on vehicle -->
+                <button class="map-refresh-btn" id="mapRefreshBtn" title="Center map on vehicle GPS position">
+                    <span class="refresh-icon">⭮</span>
+                </button>
+                
                 <div class="map-overlay">
                     <div class="plan-summary">
                         <h3>📍 Plan Summary</h3>
@@ -167,12 +172,12 @@
                     <div class="current-waypoint">
                         <div class="waypoint-circle">
                             <span class="waypoint-icon">🛩️</span>
-                            <span class="waypoint-number">Waypoint 2</span>
+                            <span id="currentWaypointNumber" class="waypoint-number">Waypoint 0</span>
                         </div>
                         <div class="next-waypoint">
                             <span class="next-label">Next:</span>
-                            <span class="next-name">Waypoint 3</span>
-                            <span class="next-alt">in 89 m</span>
+                            <span id="nextWaypointName" class="next-name">Waypoint 1</span>
+                            <span id="nextWaypointDistance" class="next-alt">-- m</span>
                         </div>
                     </div>
                 </div>

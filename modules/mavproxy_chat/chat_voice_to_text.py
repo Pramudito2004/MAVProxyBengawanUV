@@ -88,6 +88,6 @@ class chat_voice_to_text():
         transcript = self.client.audio.transcriptions.create(
             model="whisper-1",
             file=audio_file,
-            response_format="text",
-            language="id")
+            response_format="text")
         return transcript
+

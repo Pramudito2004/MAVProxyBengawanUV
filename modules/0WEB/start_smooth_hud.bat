@@ -15,7 +15,7 @@ REM Change to MAVProxy directory
 cd /d C:\Users\nopal\AppData\Local\Programs\Python\Python313\Lib\site-packages\MAVProxy
 
 REM Start MAVProxy with optimal settings for smooth HUD
-python -m mavproxy --master=COM7 --streamrate=10 --load-module websocket --load-module chat --cmd="set streamrate ATTITUDE 15"
+python -m mavproxy --master=COM14 --streamrate=10 --load-module websocket --load-module chat --cmd="set streamrate ATTITUDE 15"
 
 pause
 

@@ -639,6 +639,50 @@ body {
     z-index: 1;
 }
 
+/* Map refresh button - centers map on vehicle GPS position */
+.map-refresh-btn {
+    position: absolute;
+    top: 20px;
+    right: 20px;
+    z-index: 1000;
+    width: 50px;
+    height: 50px;
+    background: rgba(50, 156, 226, 0.95);
+    border: 2px solid white;
+    border-radius: 50%;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+    transition: all 0.3s ease;
+}
+
+.map-refresh-btn:hover {
+    background: rgba(16, 185, 129, 1);
+    transform: scale(1.1);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5);
+}
+
+.map-refresh-btn:active {
+    transform: scale(0.95);
+}
+
+.map-refresh-btn .refresh-icon {
+    font-size: 24px;
+    color: white;
+    animation: pulse 2s infinite;
+}
+
+@keyframes pulse {
+    0%, 100% {
+        transform: scale(1);
+    }
+    50% {
+        transform: scale(1.1);
+    }
+}
+
 /* Map overlay (for mission summary and current waypoint) */
 .map-overlay {
     position: absolute;
@@ -932,6 +976,17 @@ body {
     color: white;
     align-self: flex-start;
     border-bottom-left-radius: 4px;
+    line-height: 1.6;
+}
+
+.ai-message strong {
+    font-weight: 700;
+    color: #fef3c7;
+}
+
+.ai-message em {
+    font-style: italic;
+    color: #e0f2fe;
 }
 
 .system-message {
@@ -1066,10 +1121,67 @@ body {
     font-size: 0.85rem;
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
     transition: all 0.2s ease;
+    position: relative;
 }
 
 .vehicle-message:hover {
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+}
+
+/* AI Help Button */
+.ai-help-btn {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #0ea5e9, #06b6d4);
+    border: none;
+    color: white;
+    font-size: 0.7rem;
+    font-weight: bold;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s ease;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+    z-index: 10;
+}
+
+.ai-help-btn:hover {
+    transform: scale(1.1);
+    box-shadow: 0 4px 8px rgba(14, 165, 233, 0.4);
+    background: linear-gradient(135deg, #0284c7, #0891b2);
+}
+
+.ai-help-btn:active {
+    transform: scale(0.95);
+}
+
+/* Tooltip for AI button */
+.ai-help-btn::before {
+    content: 'Ask to Seva';
+    position: absolute;
+    bottom: 100%;
+    right: 0;
+    margin-bottom: 5px;
+    padding: 4px 8px;
+    background-color: #1f2937;
+    color: white;
+    font-size: 0.7rem;
+    font-weight: normal;
+    border-radius: 4px;
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+}
+
+.ai-help-btn:hover::before {
+    opacity: 1;
 }
 
 .vehicle-message.error {
@@ -1109,6 +1221,8 @@ body {
 .message-text {
     color: #1f2937;
     line-height: 1.4;
+    display: block;
+    padding-right: 35px; /* Make space for AI button */
 }
 
 .message-severity {

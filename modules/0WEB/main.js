@@ -18,6 +18,7 @@ class SevaWebInterface {
         this.isRecording = false;
         this.isAIResponding = false;
         this.currentAIMessage = null;
+        this.currentAIMessageText = '';  // Buffer for AI message text (before markdown conversion)
         this.speechBuffer = "";  // Buffer for text-to-speech
         
         // Map and waypoint management
@@ -28,8 +29,8 @@ class SevaWebInterface {
         this.waypointMarkers = [];
         this.isMapInitializedToVehicle = false;
         
-        // Default map center (Yogyakarta area, Indonesia)
-        this.defaultCenter = [-7.5905029284456145, 110.86565834980838];
+        // Default map center (Lanud Sutan Syahrir)
+        this.defaultCenter = [-0.8770044874841701, 100.35248661805791];
         
         // Get references to all HTML elements
         this.initializeUIElements();
@@ -70,6 +71,9 @@ class SevaWebInterface {
         
         // Update telemetry at 10Hz (every 100ms) for smooth display
         setInterval(() => this.requestVehicleState(), 100);
+        
+        // Request waypoints every 5 seconds to keep mission data updated
+        setInterval(() => this.requestWaypoints(), 5000);
         
         // Request vehicles list after connection
         setTimeout(() => this.requestVehicles(), 2000);
@@ -125,6 +129,12 @@ class SevaWebInterface {
         this.waypointCount = document.getElementById('waypointCount');
         this.totalDistance = document.getElementById('totalDistance');
         this.totalTime = document.getElementById('totalTime');
+        this.currentWaypointNumber = document.getElementById('currentWaypointNumber');
+        this.nextWaypointName = document.getElementById('nextWaypointName');
+        this.nextWaypointDistance = document.getElementById('nextWaypointDistance');
+        
+        // Map control elements
+        this.mapRefreshBtn = document.getElementById('mapRefreshBtn');
         
         // Tab elements
         this.tabButtons = document.querySelectorAll('.tab-button');
@@ -263,6 +273,13 @@ class SevaWebInterface {
                 this.closeVehicleDropdown();
             }
         });
+        
+        // Map refresh button - center on vehicle GPS position
+        if (this.mapRefreshBtn) {
+            this.mapRefreshBtn.addEventListener('click', () => {
+                this.centerMapOnVehicle();
+            });
+        }
         
         console.log('Event listeners initialized');
     }
@@ -411,6 +428,15 @@ class SevaWebInterface {
             // Show waypoints on map
             this.displayWaypointsOnMap(data.waypoints);
             
+            // Update waypoint display with current waypoint
+            if (data.current_waypoint !== undefined) {
+                this.updateWaypointDisplay(
+                    data.current_waypoint, 
+                    this.vehicleState.lat, 
+                    this.vehicleState.lon
+                );
+            }
+            
             // Add system message
             this.addSystemMessage(`Mission loaded: ${data.count} waypoints, ${data.total_distance.toFixed(0)}m total distance`);
             
@@ -506,6 +532,90 @@ class SevaWebInterface {
             this.socket.send(JSON.stringify({ action: 'get_waypoints' }));
             console.log('Requested waypoints from MAVProxy');
         }
+    }
+
+    updateWaypointDisplay(currentWpIndex, vehicleLat, vehicleLon) {
+        /**
+         * Update the waypoint display and calculate distance to next waypoint
+         */
+        
+        // Update current waypoint number
+        if (this.currentWaypointNumber) {
+            this.currentWaypointNumber.textContent = `Waypoint ${currentWpIndex}`;
+        }
+        
+        // If we have waypoints loaded and valid vehicle position
+        // Check for undefined/null, not falsy (0 is a valid coordinate!)
+        if (this.waypoints && this.waypoints.length > 0 && 
+            vehicleLat !== undefined && vehicleLat !== null && 
+            vehicleLon !== undefined && vehicleLon !== null) {
+            
+            // Find the next waypoint with valid coordinates (skip command waypoints)
+            let nextWpIndex = currentWpIndex + 1;
+            let nextWp = null;
+            
+            // Search for next waypoint with valid coordinates
+            while (nextWpIndex < this.waypoints.length) {
+                const wp = this.waypoints[nextWpIndex];
+                // Valid waypoint has non-zero lat/lon (command waypoints have 0,0)
+                if (wp && Math.abs(wp.lat) > 0.0001 && Math.abs(wp.lon) > 0.0001) {
+                    nextWp = wp;
+                    break;
+                }
+                nextWpIndex++;
+            }
+            
+            // If we found a valid next waypoint
+            if (nextWp) {
+                // Update next waypoint name
+                if (this.nextWaypointName) {
+                    this.nextWaypointName.textContent = `Waypoint ${nextWpIndex}`;
+                }
+                
+                // Calculate distance
+                const distance = this.calculateDistance(vehicleLat, vehicleLon, nextWp.lat, nextWp.lon);
+                
+                // Update distance display
+                if (this.nextWaypointDistance) {
+                    this.nextWaypointDistance.textContent = `in ${distance.toFixed(0)} m`;
+                }
+            } else {
+                // No more waypoints with coordinates (mission end or only command waypoints left)
+                if (this.nextWaypointName) {
+                    this.nextWaypointName.textContent = 'Mission End';
+                }
+                if (this.nextWaypointDistance) {
+                    this.nextWaypointDistance.textContent = '';
+                }
+            }
+        } else {
+            // No waypoints loaded or no vehicle position yet
+            if (this.nextWaypointName) {
+                this.nextWaypointName.textContent = 'No mission';
+            }
+            if (this.nextWaypointDistance) {
+                this.nextWaypointDistance.textContent = '';
+            }
+        }
+    }
+    
+    calculateDistance(lat1, lon1, lat2, lon2) {
+        /**
+         * Calculate distance between two GPS coordinates using Haversine formula
+         * Returns distance in meters
+         */
+        const R = 6371e3; // Earth's radius in meters
+        const φ1 = lat1 * Math.PI / 180;
+        const φ2 = lat2 * Math.PI / 180;
+        const Δφ = (lat2 - lat1) * Math.PI / 180;
+        const Δλ = (lon2 - lon1) * Math.PI / 180;
+        
+        const a = Math.sin(Δφ / 2) * Math.sin(Δφ / 2) +
+                  Math.cos(φ1) * Math.cos(φ2) *
+                  Math.sin(Δλ / 2) * Math.sin(Δλ / 2);
+        const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        
+        return R * c; // Distance in meters
     }
 
     // ========================================================================
@@ -638,6 +748,59 @@ class SevaWebInterface {
                 this.isMapInitializedToVehicle = true;
             }
         }
+        
+        // Update current waypoint and calculate distance to next waypoint
+        if (data.current_waypoint !== undefined) {
+            this.updateWaypointDisplay(data.current_waypoint, data.lat, data.lon);
+        }
+    }
+    
+    centerMapOnVehicle() {
+        /**
+         * Center the map on the vehicle's current GPS position
+         * This is called when the refresh button is clicked
+         */
+        if (this.vehicleState.lat !== undefined && this.vehicleState.lon !== undefined) {
+            // Check if we have valid GPS coordinates
+            if (Math.abs(this.vehicleState.lat) > 0.0001 && Math.abs(this.vehicleState.lon) > 0.0001) {
+                const vehiclePosition = [this.vehicleState.lat, this.vehicleState.lon];
+                
+                // Smoothly pan to vehicle position with animation
+                this.map.setView(vehiclePosition, 15, {
+                    animate: true,
+                    duration: 1.0
+                });
+                
+                // Open the vehicle marker popup to confirm location
+                if (this.droneMarker) {
+                    this.droneMarker.openPopup();
+                }
+                
+                console.log('Map centered on vehicle at:', vehiclePosition);
+                this.updateStatus('📍 Map centered on vehicle GPS position');
+                
+                // Clear status message after 2 seconds
+                setTimeout(() => {
+                    this.updateStatus('Ready to receive commands...');
+                }, 2000);
+            } else {
+                // No valid GPS fix yet
+                console.log('No valid GPS position available');
+                this.updateStatus('⚠️ No GPS fix available - cannot center map');
+                
+                setTimeout(() => {
+                    this.updateStatus('Ready to receive commands...');
+                }, 3000);
+            }
+        } else {
+            // Vehicle state not initialized
+            console.log('Vehicle state not available');
+            this.updateStatus('⚠️ Waiting for vehicle telemetry...');
+            
+            setTimeout(() => {
+                this.updateStatus('Ready to receive commands...');
+            }, 3000);
+        }
     }
 
     processVoiceText(text) {
@@ -648,6 +811,7 @@ class SevaWebInterface {
         this.isAIResponding = true;
         this.disableInputs();
         this.currentAIMessage = null;
+        this.currentAIMessageText = '';
         this.updateStatus('Seva is processing...');
     }
 
@@ -717,6 +881,36 @@ class SevaWebInterface {
         this.scrollToBottom();
     }
 
+    convertMarkdownToHTML(text) {
+        /**
+         * Convert simple markdown formatting to HTML
+         * Handles: bold, italic, numbered lists, line breaks
+         */
+        // Escape HTML to prevent XSS
+        text = text.replace(/&/g, '&amp;')
+                   .replace(/</g, '&lt;')
+                   .replace(/>/g, '&gt;');
+        
+        // Bold: **text** or __text__
+        text = text.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+        text = text.replace(/__(.+?)__/g, '<strong>$1</strong>');
+        
+        // Italic: *text* or _text_
+        text = text.replace(/\*(.+?)\*/g, '<em>$1</em>');
+        text = text.replace(/_(.+?)_/g, '<em>$1</em>');
+        
+        // Numbered lists: 1. 2. 3. etc
+        text = text.replace(/^(\d+\.\s+.+)$/gm, '<div style="margin-left: 20px; margin-top: 8px;">$1</div>');
+        
+        // Line breaks: \n\n becomes paragraph break
+        text = text.replace(/\n\n/g, '<br><br>');
+        
+        // Single line breaks
+        text = text.replace(/\n/g, '<br>');
+        
+        return text;
+    }
+
     appendAIReply(text) {
         /**
          * Add text to the AI response message
@@ -726,9 +920,14 @@ class SevaWebInterface {
             this.currentAIMessage = document.createElement('div');
             this.currentAIMessage.className = 'message ai-message';
             this.chatMessages.appendChild(this.currentAIMessage);
+            this.currentAIMessageText = '';  // Track raw text separately
         }
         
-        this.currentAIMessage.textContent += text;
+        // Add to raw text buffer
+        this.currentAIMessageText += text;
+        
+        // Convert markdown to HTML and update display
+        this.currentAIMessage.innerHTML = this.convertMarkdownToHTML(this.currentAIMessageText);
         this.scrollToBottom();
 
         // Buffer text for speech synthesis
@@ -883,33 +1082,32 @@ class SevaWebInterface {
 
     sendTextCommand() {
         /**
-         * Send a text command to the server
-         * First checks for instant commands (arm, disarm, mode changes)
-         * Otherwise sends to AI for processing
+         * Send a text command to the server for AI processing
+         * NO instant command checking for typed text (only voice triggers instant commands)
          */
         const text = this.textInput.value.trim();
         if (!text || this.isAIResponding) return;
-
-        // Check for instant commands first
-        if (this.handleInstantCommands(text)) {
-            this.textInput.value = '';
-            return;
-        }
 
         // Stop any current speech
         if (this.isSpeaking) {
             this.skipSpeech();
         }
 
-        // Send to AI
+        // Send directly to AI (no instant command checking for typed text)
         this.addUserMessage(text);
         this.textInput.value = '';
         this.isAIResponding = true;
         this.disableInputs();
         this.currentAIMessage = null;
+        this.currentAIMessageText = '';
 
         if (this.socket && this.socket.readyState === WebSocket.OPEN) {
-            this.socket.send(JSON.stringify({ action: 'send_text', payload: text }));
+            // Send with source='text' so instant commands are NOT triggered on typed text
+            this.socket.send(JSON.stringify({ 
+                action: 'send_text', 
+                payload: text,
+                source: 'text'  // Mark as typed text, not voice
+            }));
         }
     }
 
@@ -1449,6 +1647,22 @@ class SevaWebInterface {
             messageDiv.appendChild(severityBadge);
             messageDiv.appendChild(messageText);
             
+            // Add AI help button for error, warning, and critical messages
+            if (msg.severity === 'error' || msg.severity === 'warning' || msg.severity === 'critical') {
+                const aiButton = document.createElement('button');
+                aiButton.className = 'ai-help-btn';
+                aiButton.textContent = 'AI';
+                aiButton.title = 'Ask to Seva';
+                
+                // Click handler to ask AI about this error
+                aiButton.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    this.askAIAboutError(msg.text);
+                });
+                
+                messageDiv.appendChild(aiButton);
+            }
+            
             this.vehicleMessagesContainer.appendChild(messageDiv);
         }
         
@@ -1463,6 +1677,28 @@ class SevaWebInterface {
         this.vehicleMessages = [];
         this.updateVehicleMessagesDisplay();
         console.log('Vehicle messages cleared');
+    }
+    
+    askAIAboutError(errorText) {
+        /**
+         * Ask Seva AI to explain and solve an error
+         */
+        // Switch to chat tab
+        this.switchTab('chat');
+        
+        // Create the message with Indonesian prompt
+        const promptText = `Jelaskan dan Selesaikan Error ini :\n${errorText}`;
+        
+        // Set the text in the input field
+        this.textInput.value = promptText;
+        
+        // Focus on the input field
+        this.textInput.focus();
+        
+        // Optionally auto-send the message (uncomment next line for auto-send)
+        // this.sendTextCommand();
+        
+        console.log(`Prepared AI query for error: ${errorText}`);
     }
 }
 
